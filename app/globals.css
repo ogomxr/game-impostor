@@ -1,0 +1,466 @@
+/* Ketchup-red game table, cream cards, ink black, mustard buttons. */
+:root {
+  color-scheme: light dark;
+  --bg: #cf3a2b;
+  --bg2: #b72f22;
+  --on: #fff6ea;
+  --card: #fff6ea;
+  --ink: #1c1311;
+  --mute: #ffd9cf;
+  --btn: #ffd23f;
+  --line: rgba(255, 246, 234, 0.38);
+  --font: "Rubik Variable", Rubik, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #4a130f;
+    --bg2: #3a0e0b;
+    --card: #f1e3cf;
+    --mute: #e9b9ad;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  min-height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--on);
+  font: 16px/1.5 var(--font);
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+main {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 8px 18px 48px;
+}
+h1,
+h2,
+.big {
+  font-weight: 850;
+  line-height: 1.05;
+  text-wrap: balance;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+h1 {
+  font-size: clamp(42px, 12vw, 60px);
+  font-weight: 900;
+}
+h2 {
+  font-size: clamp(28px, 8vw, 36px);
+  margin-bottom: 6px;
+}
+p {
+  margin: 8px 0;
+}
+.mute {
+  color: var(--mute);
+}
+.small {
+  font-size: 14px;
+}
+.center {
+  text-align: center;
+}
+
+/* header */
+.bar {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 14px 18px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.brand {
+  font-weight: 900;
+  font-size: 18px;
+}
+.langs {
+  display: flex;
+  background: var(--bg2);
+  border-radius: 99px;
+  padding: 3px;
+}
+.langs button {
+  width: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--on);
+  font-size: 14px;
+  font-weight: 600;
+}
+.langs button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* buttons */
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 14px;
+  min-height: 50px;
+  padding: 12px 18px;
+  color: var(--ink);
+  background: var(--btn);
+  font-weight: 700;
+  width: 100%;
+  transition: transform 0.12s;
+}
+button:active {
+  transform: scale(0.97);
+}
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--on);
+  outline-offset: 3px;
+}
+button.ghost {
+  background: transparent;
+  color: var(--on);
+  border: 2px solid var(--line);
+}
+button.link {
+  background: none;
+  color: var(--mute);
+  width: auto;
+  min-height: 44px;
+  text-decoration: underline;
+  padding: 8px;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+.row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.row > * {
+  flex: 1 1 140px;
+}
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+.pill {
+  display: inline-block;
+  background: var(--bg2);
+  border-radius: 99px;
+  padding: 4px 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* setup */
+.h {
+  display: block;
+  font-weight: 700;
+  margin: 22px 0 8px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips button {
+  width: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  background: transparent;
+  color: var(--on);
+  border: 2px solid var(--line);
+  border-radius: 99px;
+  font-weight: 600;
+}
+.chips button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--card);
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.step button {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  font-size: 26px;
+  border-radius: 50%;
+}
+.step .big {
+  font-size: 38px;
+  min-width: 2ch;
+  text-align: center;
+}
+
+/* join + seats */
+.codeInput {
+  width: 100%;
+  font: 850 32px var(--font);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 14px;
+  border-radius: 14px;
+  border: 0;
+  background: var(--card);
+  color: var(--ink);
+}
+.err {
+  color: var(--btn);
+  font-weight: 700;
+  min-height: 24px;
+}
+.seats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.seats button {
+  font-size: 24px;
+  font-weight: 850;
+  min-height: 64px;
+}
+.codebox {
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 22px;
+  padding: 20px;
+  text-align: center;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+}
+.codebox p {
+  margin: 0;
+}
+.codebox .code {
+  font-size: clamp(38px, 12vw, 52px);
+  letter-spacing: 0.06em;
+  margin: 4px 0 6px;
+}
+.qr {
+  display: block;
+  width: min(220px, 60vw);
+  aspect-ratio: 1;
+  margin: 10px auto 6px;
+}
+
+/* the card */
+.scene {
+  perspective: 1200px;
+  width: min(320px, 82vw);
+  aspect-ratio: 3 / 4;
+  margin: 6px auto 0;
+}
+.card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.3, 1);
+  border: 0;
+  padding: 0;
+  background: none;
+  border-radius: 24px;
+}
+.card.on {
+  transform: rotateY(180deg);
+}
+.face {
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 24px;
+  text-align: center;
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.3);
+}
+.back {
+  background: var(--ink);
+  color: var(--on);
+}
+.back svg {
+  position: absolute;
+  inset: 14px;
+  width: calc(100% - 28px);
+  height: calc(100% - 28px);
+  border-radius: 14px;
+}
+.backLabel {
+  position: relative;
+  background: var(--ink);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-weight: 700;
+}
+.front {
+  background: var(--card);
+  color: var(--ink);
+  transform: rotateY(180deg);
+}
+.front small {
+  font-weight: 700;
+  opacity: 0.6;
+  font-size: 14px;
+}
+.front .big {
+  font-size: clamp(30px, 10vw, 46px);
+  margin: 8px 0 2px;
+  overflow-wrap: anywhere;
+}
+.front .sub {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+.front .sub.small {
+  font-size: 16px;
+}
+.front .tip {
+  display: block;
+  margin-top: 10px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.front .hint {
+  font-size: 18px;
+  font-weight: 800;
+}
+.front.imp {
+  background: var(--ink);
+  color: var(--on);
+}
+.front.imp .big {
+  color: var(--btn);
+}
+.front .mask {
+  width: 110px;
+  margin-bottom: 6px;
+}
+.note {
+  background: var(--bg2);
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-top: 18px;
+}
+.note p {
+  margin: 0 0 10px;
+}
+.answer {
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 16px;
+  margin-top: 14px;
+  text-align: center;
+}
+.answer p {
+  margin: 4px 0;
+}
+.answer .big {
+  font-size: 28px;
+}
+
+/* home deck */
+.deck {
+  position: relative;
+  height: 250px;
+  margin: 24px auto 8px;
+  width: 300px;
+  max-width: 100%;
+}
+.deck span {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  width: 150px;
+  height: 200px;
+  margin-left: -75px;
+  border-radius: 18px;
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 850;
+  font-size: 19px;
+  color: var(--ink);
+  background: var(--card);
+}
+.deck .a {
+  transform: translateX(-88px) rotate(-12deg);
+  justify-content: flex-start;
+  padding-left: 12px;
+}
+.deck .c {
+  transform: translateX(88px) rotate(12deg);
+  justify-content: flex-end;
+  padding-right: 12px;
+}
+.deck .b {
+  background: var(--ink);
+  color: var(--btn);
+  transform: translateY(-6px);
+  z-index: 1;
+}
+.deck .b svg {
+  width: 96px;
+}
+ol {
+  padding-left: 22px;
+  margin: 8px 0;
+}
+ol li {
+  margin: 6px 0;
+}
+details {
+  margin-top: 22px;
+  border-top: 2px solid var(--line);
+  padding-top: 10px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  button {
+    transition: none;
+  }
+}
