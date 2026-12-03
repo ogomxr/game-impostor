@@ -38,9 +38,9 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 main {
-  max-width: 520px;
+  max-width: 480px;
   margin: 0 auto;
-  padding: 8px 18px 48px;
+  padding: 4px 20px 40px;
 }
 h1,
 h2,
@@ -56,8 +56,8 @@ h1 {
   font-weight: 900;
 }
 h2 {
-  font-size: clamp(28px, 8vw, 36px);
-  margin-bottom: 6px;
+  font-size: clamp(28px, 8vw, 34px);
+  margin-bottom: 4px;
 }
 p {
   margin: 8px 0;
@@ -74,9 +74,9 @@ p {
 
 /* header */
 .bar {
-  max-width: 520px;
+  max-width: 480px;
   margin: 0 auto;
-  padding: 14px 18px 6px;
+  padding: 12px 20px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -94,13 +94,12 @@ p {
 }
 .langs button {
   width: auto;
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 34px;
+  padding: 4px 14px;
   border-radius: 99px;
   background: transparent;
   color: var(--on);
   font-size: 14px;
-  font-weight: 600;
 }
 .langs button[aria-pressed="true"] {
   background: var(--card);
@@ -110,14 +109,14 @@ p {
 /* buttons */
 button {
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
   border: 0;
   border-radius: 14px;
-  min-height: 50px;
+  min-height: 52px;
   padding: 12px 18px;
   color: var(--ink);
   background: var(--btn);
-  font-weight: 700;
   width: 100%;
   transition: transform 0.12s;
 }
@@ -145,41 +144,48 @@ button.link {
   color: var(--mute);
   width: auto;
   min-height: 44px;
-  text-decoration: underline;
   padding: 8px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.link.back {
+  margin-left: -8px;
+  text-decoration: none;
+}
+button.link.wide {
+  display: block;
+  width: 100%;
 }
 .stack {
   display: grid;
   gap: 12px;
-  margin-top: 20px;
-}
-.stack.tight {
-  margin-top: 12px;
-}
-.row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.row > * {
-  flex: 1 1 140px;
+  margin-top: 24px;
 }
 .top {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 14px;
-  font-weight: 700;
-  flex-wrap: wrap;
+  min-height: 40px;
+  margin-bottom: 8px;
 }
 .pill {
-  display: inline-block;
   background: var(--bg2);
   border-radius: 99px;
   padding: 4px 12px;
   font-size: 14px;
   font-weight: 700;
+}
+.live::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--btn);
+  vertical-align: 1px;
 }
 
 /* setup */
@@ -196,7 +202,7 @@ button.link {
 .chips button {
   width: auto;
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 8px 16px;
   background: transparent;
   color: var(--on);
   border: 2px solid var(--line);
@@ -209,11 +215,11 @@ button.link {
   border-color: var(--card);
 }
 
-/* join + room */
+/* join */
 .codeInput {
   width: 100%;
-  font: 850 32px var(--font);
-  letter-spacing: 0.18em;
+  font: 850 34px var(--font);
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   text-align: center;
   padding: 14px;
@@ -226,17 +232,45 @@ button.link {
   color: var(--btn);
   font-weight: 700;
   min-height: 24px;
+  margin: 0;
+}
+
+/* room */
+.codebox {
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 22px;
+  padding: 18px 20px;
+  margin-top: 4px;
+  text-align: center;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+}
+.codebox p {
+  margin: 0;
+}
+.codebox .code {
+  font-size: clamp(40px, 13vw, 54px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+}
+.qr {
+  display: block;
+  width: min(200px, 55vw);
+  aspect-ratio: 1;
+  margin: 8px auto;
 }
 .joined {
   text-align: center;
-  margin-top: 18px;
+  margin-top: 20px;
   font-weight: 700;
 }
 .joined p {
-  margin: 4px 0;
+  margin: 0;
 }
-.joined .big {
+.joined .count {
   font-size: 40px;
+  font-weight: 900;
   vertical-align: -4px;
 }
 .dots {
@@ -247,8 +281,8 @@ button.link {
   margin: 8px 0;
 }
 .dots i {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   border: 2px solid var(--line);
 }
@@ -256,54 +290,68 @@ button.link {
   background: var(--btn);
   border-color: var(--btn);
 }
-.live::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: var(--btn);
-  vertical-align: 1px;
-}
 .banner {
   background: var(--ink);
-  color: var(--on);
   border-radius: 12px;
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  padding: 8px 14px;
+  margin: 0 0 12px;
   text-align: center;
   font-weight: 700;
 }
-.codebox {
-  background: var(--card);
-  color: var(--ink);
-  border-radius: 22px;
-  padding: 20px;
+.note {
+  background: var(--bg2);
+  border-radius: 16px;
+  padding: 16px;
+  margin: 8px 0 0;
   text-align: center;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+  font-weight: 600;
 }
-.codebox p {
+/* "You go first" sits on the bottom edge of the card */
+.dealt {
+  position: relative;
+  animation: deal 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.94);
+  }
+}
+.first {
+  position: absolute;
+  left: 50%;
+  bottom: -16px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 16px;
+  border-radius: 99px;
+  background: var(--btn);
+  color: var(--ink);
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+.ready {
+  margin: 24px 0 10px;
+  text-align: center;
+}
+.ready p {
   margin: 0;
 }
-.codebox .code {
-  font-size: clamp(38px, 12vw, 52px);
-  letter-spacing: 0.06em;
-  margin: 4px 0 6px;
-}
-.qr {
-  display: block;
-  width: min(220px, 60vw);
-  aspect-ratio: 1;
-  margin: 10px auto 6px;
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 10px 0 8px;
 }
 
-/* the card */
+/* the card: sized to fit the screen height so Next round stays in view */
 .scene {
   perspective: 1200px;
-  width: min(320px, 82vw);
+  width: min(300px, 78vw);
+  width: min(300px, 78vw, 36dvh);
   aspect-ratio: 3 / 4;
-  margin: 6px auto 0;
+  margin: 0 auto;
 }
 .card {
   position: relative;
@@ -331,7 +379,7 @@ button.link {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 24px;
+  padding: 20px;
   text-align: center;
   box-shadow: 0 22px 44px rgba(0, 0, 0, 0.3);
 }
@@ -364,18 +412,9 @@ button.link {
   font-size: 14px;
 }
 .front .big {
-  font-size: clamp(30px, 10vw, 46px);
+  font-size: clamp(28px, 9vw, 44px);
   margin: 8px 0 2px;
   overflow-wrap: anywhere;
-}
-.front .sub {
-  display: block;
-  font-size: 22px;
-  font-weight: 700;
-  opacity: 0.75;
-}
-.front .sub.small {
-  font-size: 16px;
 }
 .front .tip {
   display: block;
@@ -395,31 +434,15 @@ button.link {
   color: var(--btn);
 }
 .front .mask {
-  width: 110px;
+  width: 100px;
   margin-bottom: 6px;
 }
-.note {
-  background: var(--bg2);
-  border-radius: 16px;
-  padding: 14px 16px;
-  margin-top: 18px;
-}
-.note p {
-  margin: 0 0 10px;
-}
-.note p:last-child {
-  margin-bottom: 0;
-}
-.note.first {
-  color: var(--btn);
-  box-shadow: inset 0 0 0 2px var(--btn);
-}
 
-/* home deck */
+/* home */
 .deck {
   position: relative;
-  height: 250px;
-  margin: 24px auto 8px;
+  height: 240px;
+  margin: 20px auto 4px;
   width: 300px;
   max-width: 100%;
 }
@@ -459,17 +482,10 @@ button.link {
 .deck .b svg {
   width: 96px;
 }
-ol {
-  padding-left: 22px;
-  margin: 8px 0;
-}
-ol li {
-  margin: 6px 0;
-}
 details {
-  margin-top: 22px;
+  margin-top: 24px;
   border-top: 2px solid var(--line);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 summary {
   cursor: pointer;
@@ -478,10 +494,19 @@ summary {
   display: flex;
   align-items: center;
 }
+ol {
+  padding-left: 22px;
+  margin: 4px 0;
+}
+ol li {
+  margin: 6px 0;
+}
 
 @media (prefers-reduced-motion: reduce) {
+  .dealt,
   .card,
   button {
+    animation: none;
     transition: none;
   }
 }

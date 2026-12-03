@@ -3,14 +3,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CATEGORIES, type Word } from "@/lib/words";
 import { CATEGORY_COUNT, MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
-import { CODE_LENGTH, normalizeCode, type RoomError, type RoomSettings, type RoomView } from "@/lib/protocol";
+import { CODE_LENGTH, normalizeCode, type RoomError, type RoomSettings } from "@/lib/protocol";
 import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
 import { Mask, SecretCard } from "./SecretCard";
 import { QrCode } from "./QrCode";
 import { useRoom } from "./useRoom";
+import { useWakeLock } from "./useWakeLock";
 
 type Screen = "home" | "setup" | "join" | "room";
-type Saved = { lang?: Lang; setup?: Partial<RoomSettings> };
+type Saved = { lang?: string; setup?: Partial<RoomSettings> };
 type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain";
 
 const STORAGE_KEY = "impostor-v3";
@@ -31,13 +32,16 @@ export default function Game() {
   const [error, setError] = useState<ErrorKey | null>(null);
   const [origin, setOrigin] = useState("");
 
+  useWakeLock(screen === "room");
+
   // Restore settings and the current game, and pick up a ?join=CODE link from a QR scan.
   useEffect(() => {
     let saved: Saved = {};
     try {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     } catch {}
-    setLang(saved.lang ?? (navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en"));
+    const l = saved.lang;
+    setLang(l === "en" || l === "mn" ? l : navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en");
     if (saved.setup) {
       const { impostors, category, mode } = { ...DEFAULT_SETUP, ...saved.setup };
       setSetup({ impostors, category, mode });
@@ -61,7 +65,7 @@ export default function Game() {
   }, [ready, lang, setup]);
 
   useEffect(() => {
-    document.documentElement.lang = lang === "mn" ? "mn" : "en";
+    document.documentElement.lang = lang;
   }, [lang]);
 
   // The server couldn't create or find the game.
@@ -79,11 +83,9 @@ export default function Game() {
 
   const t = strings(lang);
   const catName = (i: number) => categoryName(i, lang, CATEGORIES);
-  const modeName = (m: Mode) => t.modes[m][0];
 
   const go = (s: Screen) => {
     setScreen(s);
-    setFlipped(false);
     setShowInvite(false);
     setError(null);
     window.scrollTo(0, 0);
@@ -91,10 +93,6 @@ export default function Game() {
   const leaveRoom = () => {
     room.leave();
     go("home");
-  };
-  const start = () => {
-    room.create(setup);
-    go("room");
   };
   const submitJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -105,45 +103,41 @@ export default function Game() {
   };
   const updateSetup = (patch: Partial<RoomSettings>) => setSetup((s) => ({ ...s, ...patch }));
 
-  const cardFront = (card: Card, mode: Mode) => {
-    if (card.impostor) {
-      const hint = card.hint && wordText(card.hint, lang);
-      return (
-        <>
-          <Mask className="mask" />
-          <span className="big">{t.impostor}</span>
-          {hint ? (
-            <span className="tip hint">
-              {t.hint}: {hint.main}
-              {hint.sub && <span className="sub small">{hint.sub}</span>}
-            </span>
-          ) : (
-            <span className="tip">{t.impostorTip}</span>
-          )}
-        </>
-      );
-    }
-    const w = wordText(card.word, lang);
-    return (
+  const back = (
+    <div className="top">
+      <button className="link back" onClick={() => go("home")}>
+        ← {t.back}
+      </button>
+    </div>
+  );
+
+  const cardFront = (card: Card, mode: Mode) =>
+    card.impostor ? (
+      <>
+        <Mask className="mask" />
+        <span className="big">{t.impostor}</span>
+        <span className={card.hint ? "tip hint" : "tip"}>
+          {card.hint ? `${t.hint}: ${wordText(card.hint, lang)}` : t.impostorTip}
+        </span>
+      </>
+    ) : (
       <>
         <small>{t.yourWord}</small>
-        <span className="big">{w.main}</span>
-        {w.sub && <span className="sub">{w.sub}</span>}
+        <span className="big">{wordText(card.word, lang)}</span>
         <span className="tip">{mode === 2 ? t.undercoverTip : t.describeTip}</span>
       </>
     );
-  };
 
   const invite = (code: string) => (
     <div className="codebox">
       <p className="small">{t.gameCode}</p>
-      <div className="big code">{code}</div>
+      <div className="code">{code}</div>
       {origin && <QrCode value={`${origin}/?join=${code}`} label={t.scanToJoin} />}
-      <p className="small">{t.scanToJoin}</p>
+      <p className="small">{t.scanOrEnter(origin.replace(/^https?:\/\//, ""))}</p>
     </div>
   );
 
-  // One dot per player in the room; filled ones are online (lobby) or ready (between rounds).
+  // One dot per player; filled ones are online (lobby) or ready (during a round).
   const dots = (total: number, filled: number) => (
     <div className="dots" aria-hidden="true">
       {Array.from({ length: total }, (_, i) => (
@@ -152,10 +146,200 @@ export default function Game() {
     </div>
   );
 
-  let body: ReactNode = null;
+  let body: ReactNode;
 
-  if (screen === "home") {
-    const sample = wordText(SAMPLE, lang).main;
+  if (screen === "setup") {
+    body = (
+      <>
+        {back}
+        <h2>{t.newGame}</h2>
+        <span className="h">{t.impostors}</span>
+        <div className="chips">
+          {[1, 2, 3].map((n) => (
+            <button key={n} aria-pressed={setup.impostors === n} onClick={() => updateSetup({ impostors: n })}>
+              {n}
+            </button>
+          ))}
+        </div>
+        {setup.impostors > 1 && <p className="small mute">{t.impostorsCap}</p>}
+        <span className="h">{t.words}</span>
+        <div className="chips">
+          {Array.from({ length: CATEGORY_COUNT }, (_, i) => (
+            <button key={i} aria-pressed={setup.category === i} onClick={() => updateSetup({ category: i })}>
+              {catName(i)}
+            </button>
+          ))}
+        </div>
+        <span className="h">{t.mode}</span>
+        <div className="chips">
+          {t.modes.map(([name], i) => (
+            <button key={name} aria-pressed={setup.mode === i} onClick={() => updateSetup({ mode: i as Mode })}>
+              {name}
+            </button>
+          ))}
+        </div>
+        <p className="small mute">{t.modes[setup.mode][1]}</p>
+        <div className="stack">
+          {error && (
+            <p className="err" role="alert">
+              {t[error]}
+            </p>
+          )}
+          <button
+            onClick={() => {
+              room.create(setup);
+              go("room");
+            }}
+          >
+            {t.createGame}
+          </button>
+        </div>
+      </>
+    );
+  } else if (screen === "join") {
+    body = (
+      <>
+        {back}
+        <h2>{t.enterCode}</h2>
+        <form className="stack" onSubmit={submitJoin}>
+          <input
+            className="codeInput"
+            value={joinInput}
+            onChange={(e) => setJoinInput(e.target.value)}
+            maxLength={CODE_LENGTH + 2}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="K7QM"
+            aria-label={t.gameCode}
+          />
+          <p className="err" role="alert">
+            {error ? t[error] : ""}
+          </p>
+          <button type="submit">{t.joinBtn}</button>
+        </form>
+      </>
+    );
+  } else if (screen === "room") {
+    const v = room.view;
+    const offline = v ? v.players - v.online : 0;
+    const banner = v && !room.connected && (
+      <p className="banner" role="status">
+        {t.reconnecting}
+      </p>
+    );
+
+    if (!v) {
+      body = (
+        <>
+          <div className="top">
+            <span />
+            <button className="link" onClick={leaveRoom}>
+              {t.leave}
+            </button>
+          </div>
+          <p className="center mute">{t.connecting}</p>
+        </>
+      );
+    } else if (v.round === 0) {
+      // Lobby: people join by scanning the QR code; the host deals once everyone is in.
+      body = (
+        <>
+          <div className="top">
+            <span className="pill">
+              {t.settingsLine(v.impostors, catName(v.settings.category), t.modes[v.settings.mode][0])}
+            </span>
+            <button className="link" onClick={leaveRoom}>
+              {t.leave}
+            </button>
+          </div>
+          {banner}
+          {invite(v.code)}
+          <div className="joined" aria-live="polite">
+            <p>
+              <span className="count">{v.online}</span> {t.joined(v.online)}
+            </p>
+            {dots(v.players, v.online)}
+            {offline > 0 && <p className="small mute">{t.offline(offline)}</p>}
+          </div>
+          <div className="stack">
+            {v.host ? (
+              <button disabled={!room.connected || v.online < MIN_PLAYERS} onClick={room.deal}>
+                {t.dealCards}
+              </button>
+            ) : (
+              <p className="center mute">{t.waitHost}</p>
+            )}
+            {v.online < MIN_PLAYERS && <p className="small mute center">{t.needThree}</p>}
+          </div>
+        </>
+      );
+    } else {
+      const status =
+        v.players < MIN_PLAYERS
+          ? t.needThree
+          : v.youReady
+            ? t.waitingFor(v.players - v.ready)
+            : t.readyCount(v.ready, v.players);
+      body = (
+        <>
+          <div className="top">
+            <span>
+              <b>{t.round(v.round)}</b> <span className="mute">· {t.impostorCount(v.impostors)}</span>
+            </span>
+            <span className="pill live">
+              {t.online(v.online)}
+              {offline > 0 && ` · ${t.offline(offline)}`}
+            </span>
+          </div>
+          {banner}
+          {v.card ? (
+            <div className="dealt" key={v.round}>
+              <SecretCard
+                flipped={flipped}
+                onToggle={() => setFlipped(!flipped)}
+                backLabel={t.tapToSee}
+                impostor={v.card.impostor}
+              >
+                {cardFront(v.card, v.settings.mode)}
+              </SecretCard>
+              {v.card.first && <p className="first">★ {t.youFirst}</p>}
+            </div>
+          ) : (
+            <p className="note">{t.midRound}</p>
+          )}
+          <div className="ready" aria-live="polite">
+            {dots(v.players, v.ready)}
+            <p className="small">{status}</p>
+          </div>
+          {v.youReady ? (
+            <button className="ghost" disabled={!room.connected} onClick={() => room.setReady(false)}>
+              {t.cancel}
+            </button>
+          ) : (
+            <button disabled={!room.connected} onClick={() => room.setReady(true)}>
+              {t.nextRound}
+            </button>
+          )}
+          {v.youReady && v.skippable > 0 && (
+            <button className="link wide" disabled={!room.connected} onClick={room.skip}>
+              {t.skipOffline(v.skippable)}
+            </button>
+          )}
+          <div className="links">
+            <button className="link" onClick={() => setShowInvite(!showInvite)}>
+              {showInvite ? t.hideCode : t.addPlayers}
+            </button>
+            <button className="link" onClick={leaveRoom}>
+              {t.leave}
+            </button>
+          </div>
+          {showInvite && invite(v.code)}
+        </>
+      );
+    }
+  } else {
+    const sample = wordText(SAMPLE, lang);
     body = (
       <>
         <h1>{t.title}</h1>
@@ -185,238 +369,13 @@ export default function Game() {
     );
   }
 
-  if (screen === "setup") {
-    body = (
-      <>
-        <div className="top">
-          <span>{t.newGame}</span>
-          <button className="link" onClick={() => go("home")}>
-            {t.back}
-          </button>
-        </div>
-        <h2>{t.setup}</h2>
-        <span className="h">{t.impostors}</span>
-        <div className="chips">
-          {[1, 2, 3].map((n) => (
-            <button key={n} aria-pressed={setup.impostors === n} onClick={() => updateSetup({ impostors: n })}>
-              {n}
-            </button>
-          ))}
-        </div>
-        {setup.impostors > 1 && <p className="small mute">{t.impostorsCap}</p>}
-        <span className="h">{t.words}</span>
-        <div className="chips">
-          {Array.from({ length: CATEGORY_COUNT }, (_, i) => (
-            <button key={i} aria-pressed={setup.category === i} onClick={() => updateSetup({ category: i })}>
-              {catName(i)}
-            </button>
-          ))}
-        </div>
-        <span className="h">{t.mode}</span>
-        <div className="chips">
-          {t.modes.map((m, i) => (
-            <button key={m[0]} aria-pressed={setup.mode === i} onClick={() => updateSetup({ mode: i as Mode })}>
-              {m[0]}
-            </button>
-          ))}
-        </div>
-        <p className="small mute">{t.modes[setup.mode][1]}</p>
-        {error && (
-          <div className="err" role="alert">
-            {t[error]}
-          </div>
-        )}
-        <div className="stack">
-          <button onClick={start}>{t.createGame}</button>
-        </div>
-      </>
-    );
-  }
-
-  if (screen === "join") {
-    body = (
-      <>
-        <div className="top">
-          <span>{t.join}</span>
-          <button className="link" onClick={() => go("home")}>
-            {t.back}
-          </button>
-        </div>
-        <h2>{t.enterCode}</h2>
-        <p className="mute">{t.askHost}</p>
-        <form className="stack" onSubmit={submitJoin}>
-          <input
-            className="codeInput"
-            value={joinInput}
-            onChange={(e) => setJoinInput(e.target.value)}
-            maxLength={CODE_LENGTH + 2}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            placeholder="K7QM"
-            aria-label={t.gameCode}
-          />
-          <div className="err" role="alert">
-            {error ? t[error] : ""}
-          </div>
-          <button type="submit">{t.joinBtn}</button>
-        </form>
-      </>
-    );
-  }
-
-  if (screen === "room") {
-    const v: RoomView | null = room.view;
-    const offline = v ? v.players - v.online : 0;
-    const banner = v && !room.connected && (
-      <div className="banner" role="status">
-        {t.reconnecting}
-      </div>
-    );
-    const settingsLine = v && t.settingsLine(v.impostors, catName(v.settings.category), modeName(v.settings.mode));
-
-    if (!v) {
-      body = (
-        <>
-          <div className="top">
-            <span />
-            <button className="link" onClick={leaveRoom}>
-              {t.leave}
-            </button>
-          </div>
-          <p className="center mute">{t.connecting}</p>
-        </>
-      );
-    } else if (v.round === 0) {
-      // Lobby: people join by scanning the QR code; the host deals once everyone is in.
-      body = (
-        <>
-          <div className="top">
-            <span className="pill">{settingsLine}</span>
-            <button className="link" onClick={leaveRoom}>
-              {t.leave}
-            </button>
-          </div>
-          {banner}
-          {invite(v.code)}
-          <div className="joined" aria-live="polite">
-            <p>
-              <span className="big">{v.online}</span> {t.joined(v.online)}
-            </p>
-            {dots(v.players, v.online)}
-            {offline > 0 && <p className="small mute">{t.offline(offline)}</p>}
-          </div>
-          <div className="stack">
-            {v.host ? (
-              <button disabled={!room.connected || v.online < MIN_PLAYERS} onClick={room.deal}>
-                {t.dealCards}
-              </button>
-            ) : (
-              <p className="center">
-                <b>{t.waitHost}</b>
-              </p>
-            )}
-            {v.online < MIN_PLAYERS && <p className="small mute center">{t.needMore(MIN_PLAYERS - v.online)}</p>}
-          </div>
-          <div className="note">
-            <p>{t.friendsHow(v.code)}</p>
-          </div>
-        </>
-      );
-    } else {
-      body = (
-        <>
-          <div className="top">
-            <span className="pill">{t.round(v.round)}</span>
-            <span className="pill live">
-              {t.online(v.online)}
-              {offline > 0 && ` · ${t.offline(offline)}`}
-            </span>
-          </div>
-          {banner}
-          <p className="small mute center">{settingsLine}</p>
-          {v.card ? (
-            <>
-              <SecretCard
-                flipped={flipped}
-                onToggle={() => setFlipped(!flipped)}
-                backLabel={t.tapToSee}
-                impostor={v.card.impostor}
-              >
-                {cardFront(v.card, v.settings.mode)}
-              </SecretCard>
-              <p className="mute small center">{flipped ? t.tapToHide : t.noPeeking}</p>
-              <div className={"note" + (v.card.first ? " first" : "")}>
-                <b>{v.card.first ? t.youFirst : t.someoneFirst}</b>
-              </div>
-            </>
-          ) : (
-            <div className="note">
-              <b>{t.midRound}</b>
-            </div>
-          )}
-          {v.youReady ? (
-            <div className="note" aria-live="polite">
-              <p>
-                <b>{t.youReady}</b>
-              </p>
-              {dots(v.players, v.ready)}
-              <p className="small center">{t.readyCount(v.ready, v.players)}</p>
-              {v.players < MIN_PLAYERS && <p className="small">{t.needMore(MIN_PLAYERS - v.players)}</p>}
-              <div className="stack tight">
-                {v.skippable > 0 && (
-                  <button disabled={!room.connected} onClick={room.skip}>
-                    {t.skipOffline(v.skippable)}
-                  </button>
-                )}
-                <button className="ghost" disabled={!room.connected} onClick={() => room.setReady(false)}>
-                  {t.notReady}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="stack">
-              <button disabled={!room.connected} onClick={() => room.setReady(true)}>
-                {t.nextRound}
-              </button>
-              <p className="small mute center" aria-live="polite">
-                {t.nextRoundHelp}
-                {v.ready > 0 && <> {t.readyCount(v.ready, v.players)}.</>}
-              </p>
-            </div>
-          )}
-          <div className="stack">
-            <div className="row">
-              <button className="ghost" onClick={() => setShowInvite(!showInvite)}>
-                {showInvite ? t.hideCode : t.addPlayers}
-              </button>
-              <button className="ghost" onClick={leaveRoom}>
-                {t.leave}
-              </button>
-            </div>
-            {showInvite && invite(v.code)}
-          </div>
-        </>
-      );
-    }
-  }
-
-  // Fallback, should no screen match.
-  if (!body) {
-    body = (
-      <div className="stack">
-        <button onClick={() => go("home")}>{t.back}</button>
-      </div>
-    );
-  }
-
   return (
     <>
       <header className="bar">
         <span className="brand">{screen !== "home" && t.title}</span>
         <div className="langs" role="group" aria-label={t.language}>
           {LANGS.map((l) => (
-            <button key={l.id} aria-pressed={lang === l.id} onClick={() => setLang(l.id)}>
+            <button key={l.id} lang={l.id} title={l.name} aria-pressed={lang === l.id} onClick={() => setLang(l.id)}>
               {l.label}
             </button>
           ))}

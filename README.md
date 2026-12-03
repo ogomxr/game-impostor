@@ -1,7 +1,7 @@
 # Impostor — word party game
 
 Everyone gets the same secret word, except the impostor. Each player says one word about it, then everyone votes.
-Free, no ads, no accounts. English, Mongolian, or both.
+Free, no ads, no accounts. English or Mongolian.
 
 ## How to play
 
@@ -16,6 +16,7 @@ Modes: **Classic** (impostor gets no word), **With hint** (impostor gets a simil
 The app runs on one Node server (`server.ts`) that serves the Next.js pages and a [socket.io](https://socket.io) game server on the same port. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
 
 - **Phones that lock or lose signal** keep their place and their card. The game waits for them, and they rejoin when the screen comes back on. If someone has really left, the players who are ready get a **Don't wait for the offline player** button.
+- **The screen stays on** while you're in a game, so phones don't lock mid-round. This needs HTTPS, so it works once deployed but not on `http://192.168.x.x` during development.
 - **Reloading the page** rejoins the same game with the same card. The tab remembers its game in `sessionStorage`.
 - **Games are lost when the server restarts.** Start a new game after a deploy.
 
