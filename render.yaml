@@ -7,7 +7,8 @@ services:
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
-    healthCheckPath: /
+    healthCheckPath: /healthz # answered by server.ts only, so a broken game server never goes live
+    autoDeployTrigger: checksPass # deploy a push only after GitHub CI (.github/workflows/ci.yml) passes
     envVars:
       - key: NODE_VERSION
         value: "22"

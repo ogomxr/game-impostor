@@ -1,0 +1,76 @@
+// Starts the real game server on a free port (without Next.js) and connects fake phones to it.
+
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { io as connect, type Socket } from "socket.io-client";
+import type { ClientToServer, Result, RoomSettings, RoomView, ServerToClient } from "../lib/protocol";
+import { startRooms, type RoomsOptions } from "../server/rooms";
+
+export type Phone = {
+  id: string;
+  socket: Socket<ServerToClient, ClientToServer>;
+  view: RoomView | null; // the latest room state this phone received
+  until(check: (v: RoomView) => boolean, what: string, ms?: number): Promise<RoomView>;
+  create(settings: RoomSettings): Promise<Result<{ code: string }>>;
+  join(code: string): Promise<Result>;
+};
+
+export type TestServer = Awaited<ReturnType<typeof startTestServer>>;
+
+let counter = 0;
+
+export async function startTestServer(options?: RoomsOptions) {
+  const http = createServer();
+  const io = startRooms(http, options);
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const sockets: Socket[] = [];
+
+  // `id` reuses a player id, like the same browser tab coming back after a reload.
+  async function phone(id = `test-player-${++counter}`): Promise<Phone> {
+    const socket: Phone["socket"] = connect(url, { transports: ["websocket"], forceNew: true, reconnection: false });
+    sockets.push(socket);
+    const waiters = new Set<() => void>();
+    const p: Phone = {
+      id,
+      socket,
+      view: null,
+      until(check, what, ms = 3000) {
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            waiters.delete(test);
+            reject(new Error(`Timed out waiting for: ${what}. Last view: ${JSON.stringify(p.view)}`));
+          }, ms);
+          const test = () => {
+            if (!p.view || !check(p.view)) return;
+            waiters.delete(test);
+            clearTimeout(timer);
+            resolve(p.view);
+          };
+          waiters.add(test);
+          test();
+        });
+      },
+      create: (settings) => socket.emitWithAck("create", { player: id, settings }),
+      join: (code) => socket.emitWithAck("join", { player: id, code }),
+    };
+    socket.on("room", (v) => {
+      p.view = v;
+      for (const w of [...waiters]) w();
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.once("connect", resolve);
+      socket.once("connect_error", reject);
+    });
+    return p;
+  }
+
+  async function close() {
+    for (const s of sockets) s.close();
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+  }
+
+  return { url, phone, close };
+}
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

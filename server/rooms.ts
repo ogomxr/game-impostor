@@ -21,7 +21,7 @@ import {
   type ServerToClient,
 } from "../lib/protocol";
 
-const OFFLINE_REMOVE_MS = 15 * 60_000; // a phone offline this long is taken out of the room
+const OFFLINE_REMOVE_MS = 15 * 60_000; // default: a phone offline this long is taken out of the room
 const MAX_ROOMS = 5000;
 
 type Player = { sockets: Set<string>; removeTimer: NodeJS.Timeout | null };
@@ -50,7 +50,9 @@ function parseSettings(raw: unknown): RoomSettings | null {
   return { impostors, category, mode: mode as RoomSettings["mode"] };
 }
 
-export function startRooms(httpServer: HttpServer) {
+export type RoomsOptions = { offlineRemoveMs?: number };
+
+export function startRooms(httpServer: HttpServer, { offlineRemoveMs = OFFLINE_REMOVE_MS }: RoomsOptions = {}) {
   // Short heartbeats, so a phone that loses its connection shows as offline within about 20 seconds.
   const io = new Server<ClientToServer, ServerToClient, Record<string, never>, SocketData>(httpServer, {
     pingInterval: 10_000,
@@ -150,7 +152,8 @@ export function startRooms(httpServer: HttpServer) {
     if (!room || !p || !id) return;
     p.sockets.delete(socket.id);
     if (!isOnline(p)) {
-      p.removeTimer = setTimeout(() => removePlayer(room, id), OFFLINE_REMOVE_MS);
+      // unref: a pending removal never keeps the process alive on its own
+      p.removeTimer = setTimeout(() => removePlayer(room, id), offlineRemoveMs).unref();
       broadcast(room);
     }
   }
@@ -249,4 +252,6 @@ export function startRooms(httpServer: HttpServer) {
 
     socket.on("disconnect", () => detach(socket));
   });
+
+  return io;
 }

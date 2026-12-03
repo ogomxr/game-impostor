@@ -24,7 +24,8 @@ export type RoomView = {
   card: Card | null; // null in the lobby, or if you joined after this round was dealt
 };
 
-type Reply<T = object> = (r: ({ ok: true } & T) | { ok: false; error: RoomError }) => void;
+export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: RoomError };
+type Reply<T = object> = (r: Result<T>) => void;
 
 export interface ClientToServer {
   create: (a: { player: string; settings: RoomSettings }, reply: Reply<{ code: string }>) => void;

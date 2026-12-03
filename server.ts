@@ -14,7 +14,12 @@ const app = next({ dev });
 const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
-  const httpServer = createServer((req, res) => handle(req, res));
+  const httpServer = createServer((req, res) => {
+    // Only this server answers here (Next.js alone, e.g. on Vercel, returns 404), so hosts and
+    // smoke tests can check that the game server is really running.
+    if (req.url === "/healthz") return void res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    handle(req, res);
+  });
   startRooms(httpServer);
   httpServer.listen(port, host, () => {
     console.log(`> Ready on http://localhost:${port}`);

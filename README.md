@@ -31,7 +31,29 @@ Open http://localhost:3000. To join from your phone, use the "On your Wi-Fi" add
 
 `npm run dev` reloads pages when you edit them. If you edit `server/rooms.ts` or `server.ts`, stop it and run it again.
 
-Check types with `npm run typecheck`.
+## Tests
+
+```bash
+npm test            # rules, word list, translations, and the game server with fake phones (about 1 s)
+npm run test:e2e    # real browsers play full games against a production build (about 30 s)
+npm run check       # type check + both of the above: run this before pushing
+```
+
+The first time, install the test browser: `npx playwright install chromium`.
+
+- `test/rules.test.ts`: impostor limits, cards per mode, word list checks (both languages filled in, no repeats), and English/Mongolian text.
+- `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, every mode, next round, late joiners, dropped phones, skipping offline players, leaving, and malformed messages. It also checks that no phone receives another player's card.
+- `e2e/game.spec.ts`: four browser "phones" play through a real game, plus checks for reloads, small screens, languages, wrong codes and an unreachable server.
+
+GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`). Render deploys a push only after those checks pass.
+
+**Check a live deploy.** Point the browser tests at the live site:
+
+```bash
+E2E_BASE_URL=https://your-game.onrender.com npm run test:e2e
+```
+
+The first test fails straight away if the site serves only the pages without the game server, as happens on Vercel.
 
 ## Deploy
 
