@@ -1,14 +1,16 @@
-# Render Blueprint: in Render, choose New → Blueprint and pick this repo.
-# One web service runs both the pages and the socket.io game server (server.ts).
+# Render Blueprint for the game server. In Render: New → Blueprint, then pick this repo.
+# The pages stay on Vercel: there, set NEXT_PUBLIC_GAME_SERVER_URL to this service's URL.
 services:
   - type: web
-    name: impostor
+    name: impostor-server
     runtime: node
     plan: free
-    buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
-    healthCheckPath: /healthz # answered by server.ts only, so a broken game server never goes live
+    buildCommand: npm ci --omit=dev # server only: no Next.js build needed
+    startCommand: npm run start:server
+    healthCheckPath: /healthz
     autoDeployTrigger: checksPass # deploy a push only after GitHub CI (.github/workflows/ci.yml) passes
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: ALLOWED_ORIGINS # the Vercel site and its preview builds
+        value: https://ominigames.vercel.app,https://ominigames-*.vercel.app

@@ -50,13 +50,34 @@ function parseSettings(raw: unknown): RoomSettings | null {
   return { impostors, category, mode: mode as RoomSettings["mode"] };
 }
 
-export type RoomsOptions = { offlineRemoveMs?: number };
+export type RoomsOptions = {
+  offlineRemoveMs?: number;
+  // Sites whose pages may connect, e.g. "https://ominigames.vercel.app"; * matches one name part.
+  // Empty: any site. The server's own address is always allowed.
+  allowedOrigins?: string[];
+};
 
-export function startRooms(httpServer: HttpServer, { offlineRemoveMs = OFFLINE_REMOVE_MS }: RoomsOptions = {}) {
-  // Short heartbeats, so a phone that loses its connection shows as offline within about 20 seconds.
+// "https://ominigames-*.vercel.app" -> /^https:\/\/ominigames-[^.]+\.vercel\.app$/
+const originPattern = (o: string) =>
+  new RegExp("^" + o.replace(/[.+?^${}()|[\]\\/]/g, "\\$&").replace(/\*/g, "[^./]+") + "$");
+
+export function startRooms(
+  httpServer: HttpServer,
+  { offlineRemoveMs = OFFLINE_REMOVE_MS, allowedOrigins = [] }: RoomsOptions = {},
+) {
+  const patterns = allowedOrigins.map(originPattern);
+  const allowed = (origin: string | undefined, host: string | undefined) =>
+    !origin || // not a browser (tests, health checks)
+    patterns.length === 0 ||
+    patterns.some((p) => p.test(origin)) ||
+    origin.replace(/^https?:\/\//, "") === host; // the server's own pages
   const io = new Server<ClientToServer, ServerToClient, Record<string, never>, SocketData>(httpServer, {
+    // Short heartbeats, so a phone that loses its connection shows as offline within about 20 seconds.
     pingInterval: 10_000,
     pingTimeout: 10_000,
+    // Browsers send CORS checks for the HTTP fallback; WebSockets skip CORS, so allowRequest checks both.
+    cors: patterns.length ? { origin: patterns } : undefined,
+    allowRequest: (req, done) => done(null, allowed(req.headers.origin, req.headers.host)),
   });
   const rooms = new Map<string, Room>();
   const isOnline = (p: Player) => p.sockets.size > 0;

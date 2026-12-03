@@ -1,28 +1,49 @@
-// One Node server for the Next.js app and the socket.io game server, on the same port.
-// Development: npm run dev. Production: npm run build, then npm start.
+// The socket.io game server, and (unless SOCKET_ONLY=1) the Next.js pages on the same port.
+//   npm run dev            development, pages + game server
+//   npm start              production, pages + game server (after npm run build)
+//   npm run start:server   production, game server only (SOCKET_ONLY=1), for when the pages are hosted
+//                          elsewhere, e.g. on Vercel. Needs no build.
+//
+// Environment:
+//   PORT              port to listen on (default 3000)
+//   ALLOWED_ORIGINS   sites whose pages may connect, comma-separated, * matches one name part,
+//                     e.g. "https://ominigames.vercel.app,https://ominigames-*.vercel.app".
+//                     Unset: any site may connect (fine when pages and server share one address).
 
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
-import next from "next";
 import { startRooms } from "./server/rooms";
 
 const dev = process.env.NODE_ENV !== "production";
+const socketOnly = process.env.SOCKET_ONLY === "1";
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || "0.0.0.0"; // listen on the local network too, so phones can join
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/$/, ""))
+  .filter(Boolean);
 
-const app = next({ dev });
-const handle = app.getRequestHandler();
+async function main() {
+  let pages: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null;
+  if (!socketOnly) {
+    const { default: next } = await import("next");
+    const app = next({ dev });
+    await app.prepare();
+    pages = app.getRequestHandler();
+  }
 
-app.prepare().then(() => {
   const httpServer = createServer((req, res) => {
     // Only this server answers here (Next.js alone, e.g. on Vercel, returns 404), so hosts and
     // smoke tests can check that the game server is really running.
     if (req.url === "/healthz") return void res.writeHead(200, { "content-type": "text/plain" }).end("ok");
-    handle(req, res);
+    if (pages) return void pages(req, res);
+    res.writeHead(404, { "content-type": "text/plain" }).end("Impostor game server. The game itself is on its website.");
   });
-  startRooms(httpServer);
+  startRooms(httpServer, { allowedOrigins });
+
   httpServer.listen(port, host, () => {
-    console.log(`> Ready on http://localhost:${port}`);
+    console.log(`> ${socketOnly ? "Game server" : "Ready"} on http://localhost:${port}`);
+    if (allowedOrigins.length) console.log(`> Accepting pages from: ${allowedOrigins.join(", ")}`);
     if (!dev) return;
     for (const list of Object.values(networkInterfaces())) {
       for (const a of list ?? []) {
@@ -30,4 +51,9 @@ app.prepare().then(() => {
       }
     }
   });
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
 });

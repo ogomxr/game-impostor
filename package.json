@@ -6,10 +6,12 @@
     "dev": "tsx server.ts",
     "build": "next build",
     "start": "NODE_ENV=production tsx server.ts",
+    "start:server": "NODE_ENV=production SOCKET_ONLY=1 tsx server.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
     "test:e2e": "playwright test",
-    "check": "npm run typecheck && npm test && npm run test:e2e"
+    "test:e2e:split": "E2E_SPLIT=1 playwright test",
+    "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:e2e:split"
   },
   "dependencies": {
     "@fontsource-variable/rubik": "5.3.0",

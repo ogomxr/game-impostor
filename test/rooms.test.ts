@@ -315,3 +315,47 @@ describe("robustness", () => {
     assert.equal(created.ok, true, "the server still works");
   });
 });
+
+describe("allowed sites (pages on Vercel, game server elsewhere)", () => {
+  const SITE = "https://ominigames.vercel.app";
+  const handshake = (url: string, origin?: string) =>
+    fetch(`${url}/socket.io/?EIO=4&transport=polling`, { headers: origin ? { origin } : {} });
+
+  it("lets the listed site and its preview builds connect, and refuses other sites", async () => {
+    const s = await startTestServer({ allowedOrigins: [SITE, "https://ominigames-*.vercel.app"] });
+    try {
+      for (const origin of [SITE, "https://ominigames-git-main-me.vercel.app"]) {
+        const res = await handshake(s.url, origin);
+        assert.equal(res.status, 200, origin);
+        assert.equal(res.headers.get("access-control-allow-origin"), origin, `CORS header for ${origin}`);
+      }
+      for (const origin of ["https://evil.example", "https://ominigames.vercel.app.evil.example"]) {
+        assert.equal((await handshake(s.url, origin)).status, 403, origin);
+      }
+      assert.equal((await handshake(s.url)).status, 200, "non-browser clients (no Origin) are fine");
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("refuses WebSocket connections from other sites too", async () => {
+    const s = await startTestServer({ allowedOrigins: [SITE] });
+    try {
+      const { io } = await import("socket.io-client");
+      const tryOrigin = (origin: string) =>
+        new Promise<boolean>((resolve) => {
+          const socket = io(s.url, { transports: ["websocket"], forceNew: true, reconnection: false, extraHeaders: { origin } });
+          socket.once("connect", () => (socket.close(), resolve(true)));
+          socket.once("connect_error", () => (socket.close(), resolve(false)));
+        });
+      assert.equal(await tryOrigin(SITE), true, "allowed site connects");
+      assert.equal(await tryOrigin("https://evil.example"), false, "other site is refused");
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("with no list, any site may connect", async () => {
+    assert.equal((await handshake(server.url, "https://anything.example")).status, 200);
+  });
+});

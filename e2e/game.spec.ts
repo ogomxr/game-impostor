@@ -47,12 +47,16 @@ async function dealtGame(p: Phones, friends: number, size?: { width: number; hei
   return all;
 }
 
-test("the game server is running, not just the pages", async ({ request }) => {
-  const health = await request.get("/healthz");
-  expect(health.status(), "/healthz is answered by server.ts; a 404 means only Next.js is running (e.g. Vercel)").toBe(200);
-  const handshake = await request.get("/socket.io/?EIO=4&transport=polling");
-  expect(handshake.status()).toBe(200);
+test("the game server is running and accepts this site", async ({ request, baseURL }) => {
+  const server = test.info().config.metadata.serverURL as string;
+  const health = await request.get(`${server}/healthz`);
+  expect(health.status(), `${server}/healthz should be answered by server.ts. A 404 means only Next.js is running there (e.g. Vercel)`).toBe(200);
+  // The site's pages connect from their own origin: the server must accept it.
+  const origin = new URL(baseURL!).origin;
+  const handshake = await request.get(`${server}/socket.io/?EIO=4&transport=polling`, { headers: { origin } });
+  expect(handshake.status(), `the game server refused pages from ${origin}: check ALLOWED_ORIGINS`).toBe(200);
   expect(await handshake.text()).toMatch(/^0\{"sid"/);
+  if (new URL(server).origin !== origin) expect(handshake.headers()["access-control-allow-origin"]).toBe(origin);
 });
 
 test("a full game: friends join by QR link and by code, and rounds stay in sync", async ({ browser }) => {

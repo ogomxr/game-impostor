@@ -10,6 +10,16 @@ import type { ClientToServer, RoomError, RoomSettings, RoomView, ServerToClient 
 type RoomSocket = Socket<ServerToClient, ClientToServer>;
 export type RoomFailure = { error: RoomError; during: "create" | "join" };
 
+// The game server: this site by default, or a separate server when the pages are hosted elsewhere
+// (pages on Vercel, game server on Render). Set at build time, e.g. https://impostor-server.onrender.com
+const SERVER_URL = (process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "").replace(/\/$/, "");
+
+// A free Render server sleeps when idle. Wake it as soon as the page opens, so it is up by the time
+// someone creates or joins a game.
+export function wakeServer() {
+  if (SERVER_URL) fetch(`${SERVER_URL}/healthz`, { mode: "no-cors" }).catch(() => {});
+}
+
 const ROOM_KEY = "impostor-room";
 const PLAYER_KEY = "impostor-player";
 
@@ -62,7 +72,8 @@ export function useRoom() {
     const socket = () => {
       if (socketRef.current) return socketRef.current;
       // A connection attempt that hangs counts as failed after 8 s (default 20 s); socket.io then retries.
-      const s: RoomSocket = io({ transports: ["websocket", "polling"], tryAllTransports: true, timeout: 8000 });
+      const options = { transports: ["websocket", "polling"], tryAllTransports: true, timeout: 8000 };
+      const s: RoomSocket = SERVER_URL ? io(SERVER_URL, options) : io(options);
       s.on("connect", () => {
         setConnected(true);
         setUnreachable(false);

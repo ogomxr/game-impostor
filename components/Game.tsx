@@ -7,7 +7,7 @@ import { CODE_LENGTH, normalizeCode, type RoomError, type RoomSettings } from "@
 import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
 import { Mask, SecretCard } from "./SecretCard";
 import { QrCode } from "./QrCode";
-import { useRoom } from "./useRoom";
+import { useRoom, wakeServer } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
 
 type Screen = "home" | "setup" | "join" | "room";
@@ -36,6 +36,7 @@ export default function Game() {
 
   // Restore settings and the current game, and pick up a ?join=CODE link from a QR scan.
   useEffect(() => {
+    wakeServer();
     let saved: Saved = {};
     try {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");

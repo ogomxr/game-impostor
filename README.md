@@ -13,7 +13,7 @@ Modes: **Classic** (impostor gets no word), **With hint** (impostor gets a simil
 
 ## How it works
 
-The app runs on one Node server (`server.ts`) that serves the Next.js pages and a [socket.io](https://socket.io) game server on the same port. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
+The game server (`server.ts`) is a Node process running [socket.io](https://socket.io). In production the pages are on Vercel and the game server is on Render (see Deploy). Locally, one process serves both. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
 
 - **Phones that lock or lose signal** keep their place and their card. The game waits for them, and they rejoin when the screen comes back on. If someone has really left, the players who are ready get a **Don't wait for the offline player** button.
 - **The screen stays on** while you're in a game, so phones don't lock mid-round. This needs HTTPS, so it works once deployed but not on `http://192.168.x.x` during development.
@@ -34,42 +34,49 @@ Open http://localhost:3000. To join from your phone, use the "On your Wi-Fi" add
 ## Tests
 
 ```bash
-npm test            # rules, word list, translations, and the game server with fake phones (about 1 s)
-npm run test:e2e    # real browsers play full games against a production build (about 30 s)
-npm run check       # type check + both of the above: run this before pushing
+npm test                # rules, word list, translations, and the game server with fake phones (about 1 s)
+npm run test:e2e        # real browsers play full games against a production build (about 20 s)
+npm run test:e2e:split  # the same, with pages and game server on separate addresses, as in production
+npm run check           # type check + all of the above: run this before pushing
 ```
 
 The first time, install the test browser: `npx playwright install chromium`.
 
 - `test/rules.test.ts`: impostor limits, cards per mode, word list checks (both languages filled in, no repeats), and English/Mongolian text.
-- `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, every mode, next round, late joiners, dropped phones, skipping offline players, leaving, and malformed messages. It also checks that no phone receives another player's card.
+- `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, every mode, next round, late joiners, dropped phones, skipping offline players, leaving, malformed messages, and which sites may connect. It also checks that no phone receives another player's card.
 - `e2e/game.spec.ts`: four browser "phones" play through a real game, plus checks for reloads, small screens, languages, wrong codes and an unreachable server.
 
 GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`). Render deploys a push only after those checks pass.
 
-**Check a live deploy.** Point the browser tests at the live site:
+**Check the live site.** Point the browser tests at production:
 
 ```bash
-E2E_BASE_URL=https://your-game.onrender.com npm run test:e2e
+E2E_BASE_URL=https://ominigames.vercel.app E2E_SERVER_URL=https://impostor-server.onrender.com npm run test:e2e
 ```
 
-The first test fails straight away if the site serves only the pages without the game server, as happens on Vercel.
+The first test fails with a clear message in two cases: the game server isn't running, or it refuses the site's pages because `ALLOWED_ORIGINS` is wrong.
 
 ## Deploy
 
-The game server needs a host that keeps a Node process running with WebSockets. **Vercel won't work.** It builds and serves the pages, but never runs `server.ts`, so phones get stuck on "Can't reach the game server". Render, Railway and Fly.io all work.
+The pages are on **Vercel**, and the game server runs on **Render** (free, no credit card). Vercel can serve the pages but never runs `server.ts`, so it can't hold the games.
 
-**Render (free, no credit card).** The repo includes a `render.yaml`:
+**1. Game server on Render.** The repo includes a `render.yaml` for it.
 
 1. Push to GitHub.
-2. In [Render](https://render.com), choose **New → Blueprint**, connect GitHub, and pick this repo.
-3. Click **Apply**. The first build takes a few minutes. Your game is then at `https://impostor-xxxx.onrender.com`.
+2. In [Render](https://render.com), choose **New → Blueprint**, connect GitHub, and pick this repo. Click **Apply**.
+3. When it's live, open `https://<your-service>.onrender.com/healthz`. It should say `ok`. Copy the service address.
 
-Pushes to `main` redeploy automatically. To set it up by hand instead, create a **Web Service** with build command `npm ci --include=dev && npm run build` and start command `npm start`.
+The server only accepts pages from `ALLOWED_ORIGINS`, which `render.yaml` sets to `https://ominigames.vercel.app` and its preview builds. If you add a custom domain, add it there too, in Render's **Environment** settings.
 
-The server listens on the `PORT` the host provides. Run a single instance: games live in that one server's memory. A free Render service sleeps after about 15 minutes without visitors. The next visit then takes up to a minute to load, and any game in progress when it went to sleep is gone.
+**2. Pages on Vercel.** In the Vercel project, go to **Settings → Environment Variables** and add `NEXT_PUBLIC_GAME_SERVER_URL` = the Render address, for example `https://impostor-server.onrender.com`. Then **redeploy**: the address is built into the pages, so it only takes effect after a new deploy.
 
-The QR code always uses the domain the site is opened on, so it keeps working if you add a custom domain.
+Pushes to `main` then redeploy both. Render waits until CI passes.
+
+**Limits.** Run a single Render instance, because games live in that one server's memory. A free Render service sleeps after about 15 minutes without visitors. The page wakes it as soon as someone opens the site, but waking takes up to a minute; until then phones show "Can't reach the game server. Trying again…" and connect by themselves once it's up. Any game left open when the server went to sleep is gone.
+
+**Everything on one host.** `npm run build && npm start` serves pages and game server together on one address. Use this on Render (build `npm ci --include=dev && npm run build`, start `npm start`) if you'd rather not use Vercel. Then leave `NEXT_PUBLIC_GAME_SERVER_URL` and `ALLOWED_ORIGINS` unset.
+
+The QR code always uses the address the site is opened on, so it keeps working with a custom domain.
 
 ## Edit the words or text
 
