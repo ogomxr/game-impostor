@@ -2,35 +2,31 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CATEGORIES, type Word } from "@/lib/words";
-import { CATEGORY_COUNT, MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
-import { CODE_LENGTH, normalizeCode, type RoomError, type RoomSettings } from "@/lib/protocol";
+import { CATEGORY_COUNT, type Mode } from "@/lib/engine";
+import { CODE_LENGTH, normalizeCode, parseSettings, type RoomError, type RoomSettings } from "@/lib/protocol";
 import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
-import { Mask, SecretCard } from "./SecretCard";
-import { QrCode } from "./QrCode";
+import { RoomScreen } from "./RoomScreen";
+import { Mask } from "./SecretCard";
 import { useRoom, wakeServer } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
 
 type Screen = "home" | "setup" | "join" | "room";
 type Saved = { lang?: string; setup?: Partial<RoomSettings> };
-type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain";
+type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded";
 
 const STORAGE_KEY = "impostor-v3";
 const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
 const SAMPLE: Word = ["Pizza", "Пицца"];
-
-const errorKey = (e: RoomError): ErrorKey => (e === "not_found" ? "noGame" : e === "full" ? "roomFull" : "tryAgain");
+const ERROR_KEY: Record<RoomError, ErrorKey> = { not_found: "noGame", full: "roomFull", busy: "tryAgain", bad_request: "tryAgain" };
 
 export default function Game() {
   const room = useRoom();
-  const [ready, setReady] = useState(false);
+  const [restored, setRestored] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
   const [screen, setScreen] = useState<Screen>("home");
   const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP);
-  const [flipped, setFlipped] = useState(false);
-  const [showInvite, setShowInvite] = useState(false);
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
-  const [origin, setOrigin] = useState("");
 
   useWakeLock(screen === "room");
 
@@ -39,14 +35,13 @@ export default function Game() {
     wakeServer();
     let saved: Saved = {};
     try {
-      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      if (raw && typeof raw === "object") saved = raw;
     } catch {}
     const l = saved.lang;
     setLang(l === "en" || l === "mn" ? l : navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en");
-    if (saved.setup) {
-      const { impostors, category, mode } = { ...DEFAULT_SETUP, ...saved.setup };
-      setSetup({ impostors, category, mode });
-    }
+    // Saved by an older version, or edited: anything that isn't valid falls back to the defaults.
+    setSetup(parseSettings({ ...DEFAULT_SETUP, ...saved.setup }) ?? DEFAULT_SETUP);
     const params = new URLSearchParams(window.location.search);
     const joinCode = normalizeCode(params.get("join") ?? "");
     if (params.has("join")) window.history.replaceState(null, "", window.location.pathname);
@@ -54,16 +49,15 @@ export default function Game() {
       room.join(joinCode);
       setScreen("room");
     } else if (room.resume()) setScreen("room");
-    setOrigin(window.location.origin);
-    setReady(true);
+    setRestored(true);
   }, []); // runs once; room's actions never change
 
   useEffect(() => {
-    if (!ready) return;
+    if (!restored) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup }));
     } catch {}
-  }, [ready, lang, setup]);
+  }, [restored, lang, setup]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -71,29 +65,27 @@ export default function Game() {
 
   // The server couldn't create or find the game.
   useEffect(() => {
-    if (!room.failure) return;
-    setError(errorKey(room.failure.error));
-    setScreen(room.failure.during === "create" ? "setup" : "join");
+    const f = room.failure;
+    if (!f) return;
+    if (f.during === "rejoin" && f.error === "not_found") {
+      // The game this phone was in is gone (it ended, or the server restarted): back to the start.
+      setError("gameEnded");
+      setScreen("home");
+    } else {
+      setError(ERROR_KEY[f.error]);
+      setScreen(f.during === "create" ? "setup" : "join");
+    }
   }, [room.failure]);
 
-  // A new round was dealt: start with the card face down.
-  const round = room.view?.round;
-  useEffect(() => setFlipped(false), [round]);
-
-  if (!ready) return null;
+  if (!restored) return null;
 
   const t = strings(lang);
   const catName = (i: number) => categoryName(i, lang, CATEGORIES);
 
   const go = (s: Screen) => {
     setScreen(s);
-    setShowInvite(false);
     setError(null);
     window.scrollTo(0, 0);
-  };
-  const leaveRoom = () => {
-    room.leave();
-    go("home");
   };
   const submitJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -111,45 +103,27 @@ export default function Game() {
       </button>
     </div>
   );
-
-  const cardFront = (card: Card, mode: Mode) =>
-    card.impostor ? (
-      <>
-        <Mask className="mask" />
-        <span className="big">{t.impostor}</span>
-        <span className={card.hint ? "tip hint" : "tip"}>
-          {card.hint ? `${t.hint}: ${wordText(card.hint, lang)}` : t.impostorTip}
-        </span>
-      </>
-    ) : (
-      <>
-        <small>{t.yourWord}</small>
-        <span className="big">{wordText(card.word, lang)}</span>
-        <span className="tip">{mode === 2 ? t.undercoverTip : t.describeTip}</span>
-      </>
-    );
-
-  const invite = (code: string) => (
-    <div className="codebox">
-      <p className="small">{t.gameCode}</p>
-      <div className="code">{code}</div>
-      {origin && <QrCode value={`${origin}/?join=${code}`} label={t.scanToJoin} />}
-      <p className="small">{t.scanOrEnter(origin.replace(/^https?:\/\//, ""))}</p>
-    </div>
-  );
-
-  // One dot per player; filled ones are online (lobby) or ready (during a round).
-  const dots = (total: number, filled: number) => (
-    <div className="dots" aria-hidden="true">
-      {Array.from({ length: total }, (_, i) => (
-        <i key={i} className={i < filled ? "on" : ""} />
-      ))}
-    </div>
+  const errorLine = error && (
+    <p className="err" role="alert">
+      {t[error]}
+    </p>
   );
 
   let body: ReactNode;
 
-  if (screen === "setup") {
+  if (screen === "room") {
+    body = (
+      <RoomScreen
+        t={t}
+        lang={lang}
+        room={room}
+        onLeave={() => {
+          room.leave();
+          go("home");
+        }}
+      />
+    );
+  } else if (screen === "setup") {
     body = (
       <>
         {back}
@@ -181,11 +155,7 @@ export default function Game() {
         </div>
         <p className="small mute">{t.modes[setup.mode][1]}</p>
         <div className="stack">
-          {error && (
-            <p className="err" role="alert">
-              {t[error]}
-            </p>
-          )}
+          {errorLine}
           <button
             onClick={() => {
               room.create(setup);
@@ -221,126 +191,6 @@ export default function Game() {
         </form>
       </>
     );
-  } else if (screen === "room") {
-    const v = room.view;
-    const offline = v ? v.players - v.online : 0;
-    const banner = v && !room.connected && (
-      <p className="banner" role="status">
-        {room.unreachable ? t.serverDown : t.reconnecting}
-      </p>
-    );
-
-    if (!v) {
-      body = (
-        <>
-          <div className="top">
-            <span />
-            <button className="link" onClick={leaveRoom}>
-              {t.leave}
-            </button>
-          </div>
-          <p className="center mute" role="status">
-            {room.unreachable ? t.serverDown : t.connecting}
-          </p>
-        </>
-      );
-    } else if (v.round === 0) {
-      // Lobby: people join by scanning the QR code; the host deals once everyone is in.
-      body = (
-        <>
-          <div className="top">
-            <span className="pill">
-              {t.settingsLine(v.impostors, catName(v.settings.category), t.modes[v.settings.mode][0])}
-            </span>
-            <button className="link" onClick={leaveRoom}>
-              {t.leave}
-            </button>
-          </div>
-          {banner}
-          {invite(v.code)}
-          <div className="joined" aria-live="polite">
-            <p>
-              <span className="count">{v.online}</span> {t.joined(v.online)}
-            </p>
-            {dots(v.players, v.online)}
-            {offline > 0 && <p className="small mute">{t.offline(offline)}</p>}
-          </div>
-          <div className="stack">
-            {v.host ? (
-              <button disabled={!room.connected || v.online < MIN_PLAYERS} onClick={room.deal}>
-                {t.dealCards}
-              </button>
-            ) : (
-              <p className="center mute">{t.waitHost}</p>
-            )}
-            {v.online < MIN_PLAYERS && <p className="small mute center">{t.needThree}</p>}
-          </div>
-        </>
-      );
-    } else {
-      const status =
-        v.players < MIN_PLAYERS
-          ? t.needThree
-          : v.youReady
-            ? t.waitingFor(v.players - v.ready)
-            : t.readyCount(v.ready, v.players);
-      body = (
-        <>
-          <div className="top">
-            <span>
-              <b>{t.round(v.round)}</b> <span className="mute">· {t.impostorCount(v.impostors)}</span>
-            </span>
-            <span className="pill live">
-              {t.online(v.online)}
-              {offline > 0 && ` · ${t.offline(offline)}`}
-            </span>
-          </div>
-          {banner}
-          {v.card ? (
-            <div className="dealt" key={v.round}>
-              <SecretCard
-                flipped={flipped}
-                onToggle={() => setFlipped(!flipped)}
-                backLabel={t.tapToSee}
-                impostor={v.card.impostor}
-              >
-                {cardFront(v.card, v.settings.mode)}
-              </SecretCard>
-              {v.card.first && <p className="first">★ {t.youFirst}</p>}
-            </div>
-          ) : (
-            <p className="note">{t.midRound}</p>
-          )}
-          <div className="ready" aria-live="polite">
-            {dots(v.players, v.ready)}
-            <p className="small">{status}</p>
-          </div>
-          {v.youReady ? (
-            <button className="ghost" disabled={!room.connected} onClick={() => room.setReady(false)}>
-              {t.cancel}
-            </button>
-          ) : (
-            <button disabled={!room.connected} onClick={() => room.setReady(true)}>
-              {t.nextRound}
-            </button>
-          )}
-          {v.youReady && v.skippable > 0 && (
-            <button className="link wide" disabled={!room.connected} onClick={room.skip}>
-              {t.skipOffline(v.skippable)}
-            </button>
-          )}
-          <div className="links">
-            <button className="link" onClick={() => setShowInvite(!showInvite)}>
-              {showInvite ? t.hideCode : t.addPlayers}
-            </button>
-            <button className="link" onClick={leaveRoom}>
-              {t.leave}
-            </button>
-          </div>
-          {showInvite && invite(v.code)}
-        </>
-      );
-    }
   } else {
     const sample = wordText(SAMPLE, lang);
     body = (
@@ -355,6 +205,7 @@ export default function Game() {
           <span className="c">{sample}</span>
         </div>
         <div className="stack">
+          {errorLine}
           <button onClick={() => go("setup")}>{t.start}</button>
           <button className="ghost" onClick={() => go("join")}>
             {t.join}

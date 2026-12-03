@@ -13,6 +13,10 @@ export type Phone = {
   until(check: (v: RoomView) => boolean, what: string, ms?: number): Promise<RoomView>;
   create(settings: RoomSettings): Promise<Result<{ code: string }>>;
   join(code: string): Promise<Result>;
+  leave(code: string): Promise<void>; // resolves when the server confirms
+  // Resolves once the server has handled everything this phone sent, and this phone has received what
+  // that caused (socket.io keeps each connection's messages in order; joining "" changes nothing).
+  settle(): Promise<void>;
 };
 
 export type TestServer = Awaited<ReturnType<typeof startTestServer>>;
@@ -21,7 +25,8 @@ let counter = 0;
 
 export async function startTestServer(options?: RoomsOptions) {
   const http = createServer();
-  const io = startRooms(http, options);
+  const logs: string[] = []; // what the server logged
+  const io = startRooms(http, { log: (m) => logs.push(m), ...options });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   const sockets: Socket[] = [];
@@ -53,6 +58,12 @@ export async function startTestServer(options?: RoomsOptions) {
       },
       create: (settings) => socket.emitWithAck("create", { player: id, settings }),
       join: (code) => socket.emitWithAck("join", { player: id, code }),
+      leave: async (code) => {
+        await socket.timeout(2000).emitWithAck("leave", { player: id, code });
+      },
+      settle: async () => {
+        await socket.emitWithAck("join", { player: id, code: "" });
+      },
     };
     socket.on("room", (v) => {
       p.view = v;
@@ -70,7 +81,7 @@ export async function startTestServer(options?: RoomsOptions) {
     await new Promise<void>((resolve) => io.close(() => resolve()));
   }
 
-  return { url, phone, close };
+  return { url, io, logs, phone, close };
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

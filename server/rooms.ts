@@ -9,15 +9,17 @@
 import { randomInt } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { Server, type Socket } from "socket.io";
-import { CATEGORY_COUNT, MIN_PLAYERS, makeCard, maxImpostors, pairPool, shuffle, type Card } from "../lib/engine";
+import { MIN_PLAYERS, makeCard, maxImpostors, pairPool, shuffle, type Card } from "../lib/engine";
 import {
   CODE_ALPHABET,
   CODE_LENGTH,
   MAX_ROOM_PLAYERS,
   normalizeCode,
+  parseSettings,
   type ClientToServer,
   type RoomSettings,
   type RoomView,
+  type Seat,
   type ServerToClient,
 } from "../lib/protocol";
 
@@ -34,38 +36,45 @@ type Room = {
   cards: Map<string, Card>; // this round's cards, by player id
   ready: Set<string>; // player ids that tapped Next round
   deck: number[]; // indexes of word pairs not used yet in this room
+  lastPair: number; // index of the pair dealt last, -1 before the first deal
 };
 type SocketData = { room?: string; player?: string };
 type ClientSocket = Socket<ClientToServer, ServerToClient, Record<string, never>, SocketData>;
 
 const random = () => randomInt(2 ** 32) / 2 ** 32;
+const pick = <T>(items: T[]) => items[Math.floor(random() * items.length)];
 const isId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);
-const isInt = (v: unknown, min: number, max: number): v is number =>
-  Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-
-function parseSettings(raw: unknown): RoomSettings | null {
-  if (!raw || typeof raw !== "object") return null;
-  const { impostors, category, mode } = raw as Record<string, unknown>;
-  if (!isInt(impostors, 1, 3) || !isInt(category, 0, CATEGORY_COUNT - 1) || !isInt(mode, 0, 2)) return null;
-  return { impostors, category, mode: mode as RoomSettings["mode"] };
-}
 
 export type RoomsOptions = {
   offlineRemoveMs?: number;
+  maxRooms?: number;
   // Sites whose pages may connect, e.g. "https://ominigames.vercel.app"; * matches one name part.
   // Empty: any site. The server's own address is always allowed.
   allowedOrigins?: string[];
+  log?: (message: string) => void; // default console.warn
 };
 
-// "https://ominigames-*.vercel.app" -> /^https:\/\/ominigames-[^.]+\.vercel\.app$/
-const originPattern = (o: string) =>
-  new RegExp("^" + o.replace(/[.+?^${}()|[\]\\/]/g, "\\$&").replace(/\*/g, "[^./]+") + "$");
+// ALLOWED_ORIGINS entries as patterns: "https://impostor-*-ogomxr.vercel.app/" becomes
+// /^https:\/\/impostor-[^./]+-ogomxr\.vercel\.app$/. An entry that isn't a site address throws, so a
+// typo stops the server from starting (Render then keeps the last good one) instead of quietly
+// refusing the site.
+export function originPatterns(list: string[]): RegExp[] {
+  return list
+    .map((o) => o.trim().toLowerCase().replace(/\/+$/, ""))
+    .filter(Boolean)
+    .map((o) => {
+      if (!/^https?:\/\/[a-z0-9*-]+(\.[a-z0-9*-]+)*(:\d{1,5})?$/.test(o))
+        throw new Error(`ALLOWED_ORIGINS: "${o}" should be a site address like https://ominigames.vercel.app`);
+      return new RegExp("^" + o.replace(/[.+?^${}()|[\]\\/]/g, "\\$&").replace(/\*/g, "[^./]+") + "$");
+    });
+}
 
 export function startRooms(
   httpServer: HttpServer,
-  { offlineRemoveMs = OFFLINE_REMOVE_MS, allowedOrigins = [] }: RoomsOptions = {},
+  { offlineRemoveMs = OFFLINE_REMOVE_MS, maxRooms = MAX_ROOMS, allowedOrigins = [], log = console.warn }: RoomsOptions = {},
 ) {
-  const patterns = allowedOrigins.map(originPattern);
+  const patterns = originPatterns(allowedOrigins);
+  const refused = new Set<string>(); // sites already logged
   const allowed = (origin: string | undefined, host: string | undefined) =>
     !origin || // not a browser (tests, health checks)
     patterns.length === 0 ||
@@ -75,9 +84,22 @@ export function startRooms(
     // Short heartbeats, so a phone that loses its connection shows as offline within about 20 seconds.
     pingInterval: 10_000,
     pingTimeout: 10_000,
+    maxHttpBufferSize: 10_000, // every real message is a few hundred bytes
     // Browsers send CORS checks for the HTTP fallback; WebSockets skip CORS, so allowRequest checks both.
-    cors: patterns.length ? { origin: patterns } : undefined,
-    allowRequest: (req, done) => done(null, allowed(req.headers.origin, req.headers.host)),
+    cors: { origin: patterns.length ? patterns : true },
+    allowRequest: (req, done) => {
+      // JSONP polling (?j=) is refused: socket.io-client never uses it, and its <script> requests
+      // carry no Origin, which would let any site past the check.
+      if (new URL(req.url ?? "/", "http://x").searchParams.has("j")) return done(null, false);
+      const { origin, host } = req.headers;
+      const ok = allowed(origin, host);
+      // Once per site, so a site missing from ALLOWED_ORIGINS shows up in the server's log.
+      if (!ok && origin && !refused.has(origin) && refused.size < 100) {
+        refused.add(origin);
+        log(`Refused a connection from ${origin}: it isn't in ALLOWED_ORIGINS`);
+      }
+      done(null, ok);
+    },
   });
   const rooms = new Map<string, Room>();
   const isOnline = (p: Player) => p.sockets.size > 0;
@@ -129,15 +151,21 @@ export function startRooms(
 
   function deal(room: Room, ids: string[]) {
     const pairs = pairPool(room.settings.category);
-    // Words don't repeat in a room until the list runs out.
-    if (room.deck.length === 0) room.deck = shuffle([...pairs.keys()], random);
-    let [word, alt] = pairs[room.deck.pop()!];
+    // Words don't repeat in a room until the list runs out, and never twice in a row.
+    if (room.deck.length === 0) {
+      room.deck = shuffle([...pairs.keys()], random);
+      const next = room.deck.length - 1;
+      if (next > 0 && room.deck[next] === room.lastPair) [room.deck[0], room.deck[next]] = [room.deck[next], room.deck[0]];
+    }
+    room.lastPair = room.deck.pop()!;
+    let [word, alt] = pairs[room.lastPair];
     if (random() < 0.5) [word, alt] = [alt, word];
     const order = shuffle([...ids], random);
     const k = Math.min(room.settings.impostors, maxImpostors(ids.length));
     const impostors = new Set(order.slice(0, k));
-    const others = order.slice(k);
-    const first = others[Math.floor(random() * others.length)];
+    // Who goes first: someone with the word, or in Undercover anyone, because undercover players
+    // don't know it themselves (otherwise going first would tell them they're safe).
+    const first = pick(room.settings.mode === 2 ? order : order.slice(k));
     room.cards = new Map(ids.map((id) => [id, makeCard(room.settings.mode, word, alt, impostors.has(id), id === first)]));
     room.impostors = k;
     room.round += 1;
@@ -164,23 +192,28 @@ export function startRooms(
     broadcast(room);
   }
 
-  // A socket stops speaking for its player. The player stays in the room while offline.
-  function detach(socket: ClientSocket) {
+  // The socket's player, if it has one in a room that still exists.
+  function seatOf(socket: ClientSocket) {
     const { room: code, player: id } = socket.data;
-    socket.data = {};
     const room = code ? rooms.get(code) : undefined;
-    const p = id ? room?.players.get(id) : undefined;
-    if (!room || !p || !id) return;
-    p.sockets.delete(socket.id);
-    if (!isOnline(p)) {
-      // unref: a pending removal never keeps the process alive on its own
-      p.removeTimer = setTimeout(() => removePlayer(room, id), offlineRemoveMs).unref();
-      broadcast(room);
-    }
+    const player = id ? room?.players.get(id) : undefined;
+    return room && player && id ? { room, id, player } : null;
+  }
+
+  // A disconnected socket stops speaking for its player, who keeps their place while offline.
+  function detach(socket: ClientSocket) {
+    const seat = seatOf(socket);
+    socket.data = {};
+    if (!seat) return;
+    seat.player.sockets.delete(socket.id);
+    if (isOnline(seat.player)) return;
+    // unref: a pending removal never keeps the process alive on its own
+    seat.player.removeTimer = setTimeout(() => removePlayer(seat.room, seat.id), offlineRemoveMs).unref();
+    broadcast(seat.room);
   }
 
   function attach(socket: ClientSocket, room: Room, id: string) {
-    if (socket.data.room !== room.code || socket.data.player !== id) detach(socket);
+    const old = seatOf(socket);
     socket.data = { room: room.code, player: id };
     let p = room.players.get(id);
     if (!p) {
@@ -190,10 +223,36 @@ export function startRooms(
     if (p.removeTimer) clearTimeout(p.removeTimer);
     p.removeTimer = null;
     p.sockets.add(socket.id);
+    // A socket that takes another seat has given up the old one (phones leave on a new connection),
+    // so that player goes at once: one connection can't leave players behind in many rooms. Only
+    // after the new seat is taken, so a room isn't emptied and closed by a switch inside it.
+    if (!old || (old.room === room && old.id === id)) return;
+    old.player.sockets.delete(socket.id);
+    if (!isOnline(old.player)) removePlayer(old.room, old.id);
+  }
+
+  // At the limit, close the oldest game nobody is connected to (rooms keep creation order), so a
+  // pile of abandoned rooms can't block every new game until their offline timers run out.
+  function dropIdleRoom() {
+    for (const room of rooms.values()) {
+      if ([...room.players.values()].some(isOnline)) continue;
+      for (const p of room.players.values()) if (p.removeTimer) clearTimeout(p.removeTimer);
+      rooms.delete(room.code);
+      return true;
+    }
+    return false;
   }
 
   io.on("connection", (socket) => {
     socket.data = {};
+    // A phone that reconnects names its seat as it connects, so it is back in it before anything it
+    // sent while the connection was down is read (that arrives before its join, and would be ignored).
+    const seat = (socket.handshake.auth ?? {}) as Partial<Seat>;
+    const back = typeof seat.code === "string" ? rooms.get(normalizeCode(seat.code)) : undefined;
+    if (back && isId(seat.player) && back.players.has(seat.player)) {
+      attach(socket, back, seat.player);
+      broadcast(back);
+    }
     const current = () => {
       const { room: code, player: id } = socket.data;
       const room = code ? rooms.get(code) : undefined;
@@ -204,7 +263,7 @@ export function startRooms(
       if (typeof reply !== "function") return;
       const settings = parseSettings(a?.settings);
       if (!settings || !isId(a?.player)) return reply({ ok: false, error: "bad_request" });
-      if (rooms.size >= MAX_ROOMS) return reply({ ok: false, error: "busy" });
+      if (rooms.size >= maxRooms && !dropIdleRoom()) return reply({ ok: false, error: "busy" });
       const room: Room = {
         code: newCode(),
         settings,
@@ -214,6 +273,7 @@ export function startRooms(
         cards: new Map(),
         ready: new Set(),
         deck: [],
+        lastPair: -1,
       };
       rooms.set(room.code, room);
       attach(socket, room, a.player);
@@ -243,9 +303,9 @@ export function startRooms(
       broadcast(c.room);
     });
 
-    socket.on("ready", (on) => {
+    socket.on("ready", (on, round) => {
       const c = current();
-      if (!c || c.room.round === 0) return;
+      if (!c || c.room.round === 0 || (round !== undefined && round !== c.room.round)) return;
       if (on === true) c.room.ready.add(c.id);
       else c.room.ready.delete(c.id);
       dealIfAllReady(c.room);
@@ -260,15 +320,19 @@ export function startRooms(
       broadcast(c.room);
     });
 
-    socket.on("leave", () => {
-      const c = current();
-      socket.data = {};
-      if (!c) return;
-      for (const sid of c.room.players.get(c.id)!.sockets) {
-        const s = io.sockets.sockets.get(sid);
-        if (s) s.data = {};
+    // The message names the seat, which may be one this socket lost while reconnecting.
+    socket.on("leave", (a, reply) => {
+      const named = isId(a?.player) && typeof a?.code === "string" ? rooms.get(normalizeCode(a.code)) : undefined;
+      const c = named?.players.has(a.player) ? { room: named, id: a.player } : current();
+      if (c) {
+        for (const sid of c.room.players.get(c.id)!.sockets) {
+          const s = io.sockets.sockets.get(sid);
+          if (s) s.data = {};
+        }
+        removePlayer(c.room, c.id);
       }
-      removePlayer(c.room, c.id);
+      detach(socket); // and any other seat this connection still holds
+      if (typeof reply === "function") reply();
     });
 
     socket.on("disconnect", () => detach(socket));

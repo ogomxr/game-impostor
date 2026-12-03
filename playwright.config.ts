@@ -1,18 +1,22 @@
 import { defineConfig, devices } from "@playwright/test";
+import { GAME_SERVER_URL, SITE_URL } from "./lib/config";
 
 // Browser tests play real games against a production build.
 //   npm run test:e2e         pages and game server on one address (npm start)
 //   npm run test:e2e:split   like production: pages served by Next.js alone (as on Vercel) and the
 //                            game server on its own address (as on Render), so the server address and
 //                            allowed-sites settings are tested too
-// To check the live site instead:
-//   E2E_BASE_URL=https://ominigames.vercel.app E2E_SERVER_URL=https://impostor-server.onrender.com npm run test:e2e
-const external = process.env.E2E_BASE_URL;
+//   npm run test:live        the live site and game server from lib/config.ts (run after each deploy
+//                            by .github/workflows/live.yml)
+// Any other deployment: E2E_BASE_URL=https://… E2E_SERVER_URL=https://… npm run test:e2e
+const live = process.env.E2E_LIVE === "1";
+const external = process.env.E2E_BASE_URL ?? (live ? SITE_URL : undefined);
 const split = process.env.E2E_SPLIT === "1";
 const PAGES = 3123;
 const SERVER = 3124;
 const pagesURL = external ?? `http://localhost:${PAGES}`;
-const serverURL = process.env.E2E_SERVER_URL ?? (external ? external : split ? `http://localhost:${SERVER}` : pagesURL);
+const serverURL =
+  process.env.E2E_SERVER_URL ?? (live ? GAME_SERVER_URL : external ? external : split ? `http://localhost:${SERVER}` : pagesURL);
 const ci = !!process.env.CI;
 
 export default defineConfig({

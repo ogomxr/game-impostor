@@ -40,6 +40,7 @@ const en = {
   noGame: "No game with that code is running.",
   roomFull: "That game is full.",
   tryAgain: "Something went wrong. Please try again.",
+  gameEnded: "That game has ended. Start a new one or join another.",
   scanToJoin: "Scan to join",
   scanOrEnter: (host: string) => `Scan to join, or enter the code at ${host}`,
   joined: (n: number): string => (n === 1 ? "player joined" : "players joined"),
@@ -50,13 +51,14 @@ const en = {
   waitHost: "Waiting for the host to deal…",
   connecting: "Connecting…",
   reconnecting: "Reconnecting…",
+  starting: "Starting the game server… This can take up to a minute.",
   serverDown: "Can't reach the game server. Trying again…",
+  noInternet: "No internet connection. Waiting for it to come back…",
   leave: "Leave",
   addPlayers: "Add players",
   hideCode: "Hide code",
   round: (n: number) => `Round ${n}`,
   impostorCount: (n: number) => `${n} impostor${n > 1 ? "s" : ""}`,
-  settingsLine: (i: number, cat: string, mode: string) => `${i} impostor${i > 1 ? "s" : ""} · ${cat} · ${mode}`,
   tapToSee: "Tap to see your card",
   yourWord: "Your word",
   describeTip: "Describe it with one word.",
@@ -74,7 +76,7 @@ const en = {
   language: "Language",
 };
 
-type Strings = typeof en;
+export type Strings = typeof en;
 
 const mn: Strings = {
   title: "Тагнуул",
@@ -108,6 +110,7 @@ const mn: Strings = {
   noGame: "Ийм кодтой тоглоом алга.",
   roomFull: "Энэ тоглоом дүүрсэн байна.",
   tryAgain: "Алдаа гарлаа. Дахин оролдоно уу.",
+  gameEnded: "Тэр тоглоом дууссан байна. Шинээр эхлүүлэх эсвэл өөр тоглоомд нэгдэнэ үү.",
   scanToJoin: "Уншуулж нэгдэнэ үү",
   scanOrEnter: (host) => `Уншуулж нэгдэх, эсвэл ${host} хаягаар орж кодыг оруулна`,
   joined: () => "тоглогч нэгдсэн",
@@ -118,13 +121,14 @@ const mn: Strings = {
   waitHost: "Карт тараахыг хүлээж байна…",
   connecting: "Холбогдож байна…",
   reconnecting: "Дахин холбогдож байна…",
+  starting: "Тоглоомын сервер асаж байна… Нэг минут хүртэл хүлээнэ үү.",
   serverDown: "Тоглоомын сервертэй холбогдож чадсангүй. Дахин оролдож байна…",
+  noInternet: "Интернэт холболт алга. Холболт сэргэхийг хүлээж байна…",
   leave: "Гарах",
   addPlayers: "Тоглогч нэмэх",
   hideCode: "Кодыг нуух",
   round: (n) => `${n}-р тойрог`,
   impostorCount: (n) => `${n} тагнуул`,
-  settingsLine: (i, cat, mode) => `${i} тагнуул · ${cat} · ${mode}`,
   tapToSee: "Картаа харахын тулд дар",
   yourWord: "Чиний үг",
   describeTip: "Нэг үгээр тайлбарла.",

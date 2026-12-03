@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 
 export function Mask({ className }: { className?: string }) {
   return (
@@ -13,17 +15,18 @@ export function Mask({ className }: { className?: string }) {
 }
 
 type Props = {
-  flipped: boolean;
-  onToggle: () => void;
   backLabel: string;
   impostor: boolean;
   children: ReactNode;
 };
 
-export function SecretCard({ flipped, onToggle, backLabel, impostor, children }: Props) {
+// Face down until tapped. Give each new card a new key, so it mounts face down rather than showing
+// the new word for a moment before turning over.
+export function SecretCard({ backLabel, impostor, children }: Props) {
+  const [flipped, setFlipped] = useState(false);
   return (
     <div className="scene">
-      <button type="button" className={"card" + (flipped ? " on" : "")} onClick={onToggle} aria-pressed={flipped}>
+      <button type="button" className={"card" + (flipped ? " on" : "")} onClick={() => setFlipped((f) => !f)} aria-pressed={flipped}>
         <span className="face back">
           <svg aria-hidden="true">
             <defs>

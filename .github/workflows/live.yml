@@ -1,0 +1,55 @@
+# After each push to main: waits until Vercel has deployed it, then plays real games on the live
+# site with the live game server (npm run test:live). If the deploy is broken, this fails and
+# GitHub emails you, before anyone opens the game at a party. Also runs by hand from the Actions tab.
+name: Live check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: live-check
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - name: Wait for Vercel to deploy this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 60); do
+            states=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" \
+              --jq '[.statuses[] | select(.context | startswith("Vercel")) | .state] | join(" ")')
+            echo "Vercel: ${states:-no deployment yet}"
+            case " $states " in
+              *" failure "*|*" error "*) echo "::error::The Vercel build failed. Open the deployment in Vercel to see why."; exit 1 ;;
+            esac
+            if [ -n "$states" ] && [[ " $states " != *" pending "* ]]; then sleep 15; exit 0; fi
+            sleep 10
+          done
+          echo "::error::Vercel didn't deploy this commit within 10 minutes."
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+      - name: Play on the live site
+        run: npm run test:live
+      - name: Keep the browser test report if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-report
+          path: playwright-report/
+          retention-days: 7

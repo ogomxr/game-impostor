@@ -11,6 +11,7 @@
     "test": "tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
     "test:e2e": "playwright test",
     "test:e2e:split": "E2E_SPLIT=1 playwright test",
+    "test:live": "E2E_LIVE=1 playwright test",
     "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:e2e:split"
   },
   "dependencies": {

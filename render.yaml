@@ -1,16 +1,35 @@
-# Render Blueprint for the game server. In Render: New → Blueprint, then pick this repo.
-# The pages stay on Vercel: there, set NEXT_PUBLIC_GAME_SERVER_URL to this service's URL.
+# Render Blueprint for the game server: server.ts with SOCKET_ONLY=1, no pages and no Next.js build.
+# In Render: New → Blueprint → pick this repo → Apply. Nothing to set on Vercel: the service name
+# below gives the address https://ominigames-impostor.onrender.com, which lib/config.ts builds into
+# the pages. Renaming the service changes its address, so change lib/config.ts with it.
+# Change settings here, not in Render's dashboard: Render puts this file's values back.
 services:
   - type: web
-    name: impostor-server
+    name: ominigames-impostor
     runtime: node
     plan: free
-    buildCommand: npm ci --omit=dev # server only: no Next.js build needed
+    region: singapore # the closest to Mongolia. Render can't move a service later: set it before creating
+    buildCommand: npm ci --omit=dev
     startCommand: npm run start:server
     healthCheckPath: /healthz
     autoDeployTrigger: checksPass # deploy a push only after GitHub CI (.github/workflows/ci.yml) passes
+    # Redeploy only when the game server's own files change, because a redeploy ends every game in
+    # progress. test/config.test.ts checks this covers everything server.ts loads.
+    buildFilter:
+      paths:
+        - server.ts
+        - server/**
+        - lib/engine.ts
+        - lib/protocol.ts
+        - lib/words.ts
+        - package.json
+        - package-lock.json
+        - tsconfig.json
+        - render.yaml
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: ALLOWED_ORIGINS # the Vercel site and its preview builds
-        value: https://ominigames.vercel.app,https://ominigames-*.vercel.app
+      # Two Vercel projects deploy this repo: "imposter" serves the site, ominigames.vercel.app, and
+      # "impostor" serves the same pages at impostor-inky-beta.vercel.app. Both, plus their previews.
+      - key: ALLOWED_ORIGINS
+        value: https://ominigames.vercel.app,https://impostor-inky-beta.vercel.app,https://imposter-*-ogomxr.vercel.app,https://impostor-*-ogomxr.vercel.app

@@ -383,11 +383,11 @@ button.link.wide {
   text-align: center;
   box-shadow: 0 22px 44px rgba(0, 0, 0, 0.3);
 }
-.back {
+.face.back {
   background: var(--ink);
   color: var(--on);
 }
-.back svg {
+.face.back svg {
   position: absolute;
   inset: 14px;
   width: calc(100% - 28px);

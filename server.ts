@@ -7,8 +7,9 @@
 // Environment:
 //   PORT              port to listen on (default 3000)
 //   ALLOWED_ORIGINS   sites whose pages may connect, comma-separated, * matches one name part,
-//                     e.g. "https://ominigames.vercel.app,https://ominigames-*.vercel.app".
+//                     e.g. "https://ominigames.vercel.app,https://impostor-*-ogomxr.vercel.app".
 //                     Unset: any site may connect (fine when pages and server share one address).
+//                     An entry that isn't a site address stops the server with an error.
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
@@ -18,10 +19,7 @@ const dev = process.env.NODE_ENV !== "production";
 const socketOnly = process.env.SOCKET_ONLY === "1";
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || "0.0.0.0"; // listen on the local network too, so phones can join
-const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
-  .split(",")
-  .map((o) => o.trim().replace(/\/$/, ""))
-  .filter(Boolean);
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").filter((o) => o.trim());
 
 async function main() {
   let pages: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null;
@@ -43,7 +41,7 @@ async function main() {
 
   httpServer.listen(port, host, () => {
     console.log(`> ${socketOnly ? "Game server" : "Ready"} on http://localhost:${port}`);
-    if (allowedOrigins.length) console.log(`> Accepting pages from: ${allowedOrigins.join(", ")}`);
+    if (allowedOrigins.length) console.log(`> Accepting pages from: ${allowedOrigins.map((o) => o.trim()).join(", ")}`);
     if (!dev) return;
     for (const list of Object.values(networkInterfaces())) {
       for (const a of list ?? []) {
