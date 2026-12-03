@@ -1,6 +1,6 @@
-// Game engine. No server needed: a 6-character code holds the game settings and a random seed.
-// Every phone that enters the same code computes the same word and the same impostor(s)
-// for each round, so players can each use their own phone.
+// Game engine, shared by the browser and the game server.
+// Pass-the-phone games need no server: a 6-character code holds the settings and a random seed,
+// so a reload deals the same cards again. Online games are dealt by the server (server/rooms.ts).
 
 import { CATEGORIES, type Pair, type Word } from "./words";
 
@@ -8,6 +8,9 @@ export type Mode = 0 | 1 | 2; // 0 classic, 1 with hint, 2 undercover
 export type Settings = { players: number; impostors: number; category: number; mode: Mode };
 export type Game = Settings & { seed: number; code: string };
 export type Deal = { word: Word; alt: Word; impostors: number[]; starter: number };
+
+// What one player sees on their card. In Undercover the impostor gets a normal-looking card with the other word.
+export type Card = { first: boolean } & ({ impostor: false; word: Word } | { impostor: true; hint: Word | null });
 
 // 0 = Mixed (all categories), 1..n = CATEGORIES[i - 1]
 export const CATEGORY_COUNT = CATEGORIES.length + 1;
@@ -37,7 +40,7 @@ function rng(seed: number) {
   };
 }
 
-function shuffle<T>(arr: T[], r: () => number): T[] {
+export function shuffle<T>(arr: T[], r: () => number): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -79,14 +82,12 @@ export function decodeGame(raw: string | null | undefined): Game | null {
   return { players, impostors, category, mode: mode as Mode, seed, code };
 }
 
-export const formatCode = (code: string) => code.slice(0, 3) + "-" + code.slice(3);
-
-function pool(category: number): readonly Pair[] {
+export function pairPool(category: number): readonly Pair[] {
   return category === 0 ? CATEGORIES.flatMap((c) => c.pairs) : CATEGORIES[category - 1].pairs;
 }
 
 export function deal(game: Game, round: number): Deal {
-  const pairs = pool(game.category);
+  const pairs = pairPool(game.category);
   // A fixed shuffled order per game, so words don't repeat until the list runs out.
   const order = shuffle([...pairs.keys()], rng(hash(game.code + "order")));
   const r = rng(hash(game.code + ":" + round));
@@ -98,3 +99,12 @@ export function deal(game: Game, round: number): Deal {
   const starter = others[Math.floor(r() * others.length)];
   return { word, alt, impostors, starter };
 }
+
+export function makeCard(mode: Mode, word: Word, alt: Word, impostor: boolean, first: boolean): Card {
+  if (!impostor) return { first, impostor: false, word };
+  if (mode === 2) return { first, impostor: false, word: alt };
+  return { first, impostor: true, hint: mode === 1 ? alt : null };
+}
+
+export const passCard = (game: Game, d: Deal, player: number): Card =>
+  makeCard(game.mode, d.word, d.alt, d.impostors.includes(player), player === d.starter);

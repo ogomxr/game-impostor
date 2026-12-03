@@ -5,10 +5,19 @@ Free, no ads, no accounts. English, Mongolian, or both.
 
 ## Ways to play
 
-- **Everyone uses their own phone.** The host sets up a game and gets a 6-character code and a QR code. Friends scan the QR code (or type the code), then each picks a different seat number. Every phone works out the same word and impostor on its own, so there is no server or database.
+- **Everyone uses their own phone.** The host creates a game and gets a 4-character code and a QR code. Friends scan the QR code (or type the code) and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
+  After each round, everyone taps **Next round**. When the last person taps, every phone gets its new card at the same moment. People who join mid-game get a card from the next round.
 - **Pass one phone around.** Each player taps to see their card, hides it, and passes the phone on.
 
 Modes: **Classic** (impostor gets no word), **With hint** (impostor gets a similar word as a hint), **Undercover** (impostor gets a similar word and doesn't know they're the impostor).
+
+## How the online game works
+
+The app runs on one Node server (`server.ts`) that serves the Next.js pages and a [socket.io](https://socket.io) game server on the same port. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
+
+- **Phones that lock or lose signal** keep their place and their card. The game waits for them, and they rejoin when the screen comes back on. If someone has really left, the players who are ready get a **Don't wait for the offline player** button.
+- **Reloading the page** rejoins the same game with the same card. The tab remembers its game in `sessionStorage`.
+- **Games are lost when the server restarts.** Start a new game after a deploy.
 
 ## Run locally
 
@@ -17,14 +26,21 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. To test joining from your phone on the same Wi-Fi, use your computer's local IP address, for example `http://192.168.1.20:3000`.
+Open http://localhost:3000. To join from your phone, use the "On your Wi-Fi" address that `npm run dev` prints, for example `http://192.168.1.20:3000`. Your phone must be on the same Wi-Fi.
 
-## Deploy to Vercel
+`npm run dev` reloads pages when you edit them. If you edit `server/rooms.ts` or `server.ts`, stop it and run it again.
 
-1. Push this folder to a new GitHub repo.
-2. In Vercel, click **Add New → Project**, import the repo, and click **Deploy**. The default Next.js settings work as they are.
+Check types with `npm run typecheck`.
 
-Or from this folder: `npx vercel` (preview) and `npx vercel --prod`.
+## Deploy
+
+The game server needs a host that runs a long-lived Node process with WebSockets. **Vercel won't work**: its serverless functions can't keep socket connections open. Render, Railway and Fly.io all work. On Render, for example:
+
+1. Push this folder to a GitHub repo.
+2. In Render, create a **Web Service** from the repo.
+3. Build command: `npm install && npm run build`. Start command: `npm start`.
+
+The server listens on the `PORT` the host provides. Run a single instance: games live in that one server's memory. On free plans that sleep when idle, the first visit after a break takes a while to load, and any game in progress is lost when the server sleeps.
 
 The QR code always uses the domain the site is opened on, so it keeps working if you add a custom domain.
 
@@ -32,10 +48,8 @@ The QR code always uses the domain the site is opened on, so it keeps working if
 
 - Words: `lib/words.ts`. Each entry is a pair of similar words, each word as `[English, Mongolian]`. Undercover and Hint modes give the impostor the other word in the pair.
 - Screen text in English and Mongolian: `lib/i18n.ts`.
-- Game logic (codes, dealing): `lib/engine.ts`.
-
-When you change the word list, everyone in a game needs the same version of the site. They will be after a deploy, but a game started before a deploy can show different words to phones that load the site after it.
+- Dealing and pass-the-phone games: `lib/engine.ts`. Online games: `server/rooms.ts`. Messages between phones and server: `lib/protocol.ts`.
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript. Font: Rubik (self-hosted, includes Mongolian Cyrillic). QR codes: qrcode-generator.
+Next.js 16 (App Router), React 19, TypeScript, socket.io, run with tsx. Font: Rubik (self-hosted, includes Mongolian Cyrillic). QR codes: qrcode-generator.
