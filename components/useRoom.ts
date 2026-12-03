@@ -38,6 +38,7 @@ export function useRoom() {
   const [code, setCode] = useState<string | null>(null);
   const [view, setView] = useState<RoomView | null>(null);
   const [connected, setConnected] = useState(false);
+  const [unreachable, setUnreachable] = useState(false); // the last connection attempt failed
   const [failure, setFailure] = useState<RoomFailure | null>(null);
 
   const actions = useMemo(() => {
@@ -60,12 +61,15 @@ export function useRoom() {
     };
     const socket = () => {
       if (socketRef.current) return socketRef.current;
-      const s: RoomSocket = io({ transports: ["websocket", "polling"], tryAllTransports: true });
+      // A connection attempt that hangs counts as failed after 8 s (default 20 s); socket.io then retries.
+      const s: RoomSocket = io({ transports: ["websocket", "polling"], tryAllTransports: true, timeout: 8000 });
       s.on("connect", () => {
         setConnected(true);
+        setUnreachable(false);
         sendJoin(s); // first connect and every reconnect
       });
       s.on("disconnect", () => setConnected(false));
+      s.on("connect_error", () => setUnreachable(true)); // socket.io keeps retrying on its own
       s.on("room", (v) => {
         if (v.code === codeRef.current) setView(v);
       });
@@ -108,6 +112,7 @@ export function useRoom() {
           socketRef.current = null;
         }
         setConnected(false);
+        setUnreachable(false);
         enter(null);
       },
       deal: () => send((s) => s.emit("deal")),
@@ -124,5 +129,5 @@ export function useRoom() {
     [],
   );
 
-  return { code, view, connected, failure, ...actions };
+  return { code, view, connected, unreachable, failure, ...actions };
 }

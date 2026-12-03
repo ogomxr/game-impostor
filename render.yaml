@@ -1,0 +1,13 @@
+# Render Blueprint: in Render, choose New → Blueprint and pick this repo.
+# One web service runs both the pages and the socket.io game server (server.ts).
+services:
+  - type: web
+    name: impostor
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

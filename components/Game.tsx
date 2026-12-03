@@ -225,7 +225,7 @@ export default function Game() {
     const offline = v ? v.players - v.online : 0;
     const banner = v && !room.connected && (
       <p className="banner" role="status">
-        {t.reconnecting}
+        {room.unreachable ? t.serverDown : t.reconnecting}
       </p>
     );
 
@@ -238,7 +238,9 @@ export default function Game() {
               {t.leave}
             </button>
           </div>
-          <p className="center mute">{t.connecting}</p>
+          <p className="center mute" role="status">
+            {room.unreachable ? t.serverDown : t.connecting}
+          </p>
         </>
       );
     } else if (v.round === 0) {

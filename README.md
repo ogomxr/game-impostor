@@ -35,13 +35,17 @@ Check types with `npm run typecheck`.
 
 ## Deploy
 
-The game server needs a host that runs a long-lived Node process with WebSockets. **Vercel won't work**: its serverless functions can't keep socket connections open. Render, Railway and Fly.io all work. On Render, for example:
+The game server needs a host that keeps a Node process running with WebSockets. **Vercel won't work.** It builds and serves the pages, but never runs `server.ts`, so phones get stuck on "Can't reach the game server". Render, Railway and Fly.io all work.
 
-1. Push this folder to a GitHub repo.
-2. In Render, create a **Web Service** from the repo.
-3. Build command: `npm install && npm run build`. Start command: `npm start`.
+**Render (free, no credit card).** The repo includes a `render.yaml`:
 
-The server listens on the `PORT` the host provides. Run a single instance: games live in that one server's memory. On free plans that sleep when idle, the first visit after a break takes a while to load, and any game in progress is lost when the server sleeps.
+1. Push to GitHub.
+2. In [Render](https://render.com), choose **New → Blueprint**, connect GitHub, and pick this repo.
+3. Click **Apply**. The first build takes a few minutes. Your game is then at `https://impostor-xxxx.onrender.com`.
+
+Pushes to `main` redeploy automatically. To set it up by hand instead, create a **Web Service** with build command `npm ci --include=dev && npm run build` and start command `npm start`.
+
+The server listens on the `PORT` the host provides. Run a single instance: games live in that one server's memory. A free Render service sleeps after about 15 minutes without visitors. The next visit then takes up to a minute to load, and any game in progress when it went to sleep is gone.
 
 The QR code always uses the domain the site is opened on, so it keeps working if you add a custom domain.
 
