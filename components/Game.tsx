@@ -2,47 +2,29 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CATEGORIES, type Word } from "@/lib/words";
-import {
-  CATEGORY_COUNT,
-  MAX_PLAYERS,
-  MIN_PLAYERS,
-  createGame,
-  deal,
-  decodeGame,
-  maxImpostors,
-  passCard,
-  type Card,
-  type Mode,
-  type Settings,
-} from "@/lib/engine";
-import { CODE_LENGTH, normalizeCode, type RoomError, type RoomView } from "@/lib/protocol";
+import { CATEGORY_COUNT, MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
+import { CODE_LENGTH, normalizeCode, type RoomError, type RoomSettings, type RoomView } from "@/lib/protocol";
 import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
 import { Mask, SecretCard } from "./SecretCard";
 import { QrCode } from "./QrCode";
 import { useRoom } from "./useRoom";
 
-type Screen = "home" | "setup" | "join" | "room" | "pass";
-type How = "own" | "pass";
-type Setup = Settings & { how: How };
-type PassSession = { code: string; round: number; index: number };
-type Saved = { lang?: Lang; setup?: Setup; pass?: PassSession | null };
+type Screen = "home" | "setup" | "join" | "room";
+type Saved = { lang?: Lang; setup?: Partial<RoomSettings> };
 type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain";
 
 const STORAGE_KEY = "impostor-v3";
-const DEFAULT_SETUP: Setup = { how: "own", players: 6, impostors: 1, category: 0, mode: 0 };
+const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
 const SAMPLE: Word = ["Pizza", "Пицца"];
 
 const errorKey = (e: RoomError): ErrorKey => (e === "not_found" ? "noGame" : e === "full" ? "roomFull" : "tryAgain");
-// Online, the impostor count is capped later by how many people join.
-const impostorCap = (s: Setup) => (s.how === "pass" ? maxImpostors(s.players) : 3);
 
 export default function Game() {
   const room = useRoom();
   const [ready, setReady] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
   const [screen, setScreen] = useState<Screen>("home");
-  const [setup, setSetup] = useState<Setup>(DEFAULT_SETUP);
-  const [pass, setPass] = useState<PassSession | null>(null);
+  const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP);
   const [flipped, setFlipped] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [joinInput, setJoinInput] = useState("");
@@ -56,9 +38,10 @@ export default function Game() {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     } catch {}
     setLang(saved.lang ?? (navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en"));
-    if (saved.setup) setSetup({ ...DEFAULT_SETUP, ...saved.setup });
-    const savedPass = saved.pass && decodeGame(saved.pass.code) ? saved.pass : null;
-    setPass(savedPass);
+    if (saved.setup) {
+      const { impostors, category, mode } = { ...DEFAULT_SETUP, ...saved.setup };
+      setSetup({ impostors, category, mode });
+    }
     const params = new URLSearchParams(window.location.search);
     const joinCode = normalizeCode(params.get("join") ?? "");
     if (params.has("join")) window.history.replaceState(null, "", window.location.pathname);
@@ -66,7 +49,6 @@ export default function Game() {
       room.join(joinCode);
       setScreen("room");
     } else if (room.resume()) setScreen("room");
-    else if (savedPass) setScreen("pass");
     setOrigin(window.location.origin);
     setReady(true);
   }, []); // runs once; room's actions never change
@@ -74,9 +56,9 @@ export default function Game() {
   useEffect(() => {
     if (!ready) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup, pass }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup }));
     } catch {}
-  }, [ready, lang, setup, pass]);
+  }, [ready, lang, setup]);
 
   useEffect(() => {
     document.documentElement.lang = lang === "mn" ? "mn" : "en";
@@ -111,14 +93,8 @@ export default function Game() {
     go("home");
   };
   const start = () => {
-    if (setup.how === "own") {
-      room.create({ impostors: setup.impostors, category: setup.category, mode: setup.mode });
-      go("room");
-      return;
-    }
-    const { players, impostors, category, mode } = setup;
-    setPass({ code: createGame({ players, impostors, category, mode }).code, round: 1, index: 1 });
-    go("pass");
+    room.create(setup);
+    go("room");
   };
   const submitJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -127,20 +103,14 @@ export default function Game() {
     room.join(code);
     go("room");
   };
-  const updateSetup = (patch: Partial<Setup>) =>
-    setSetup((s) => {
-      const n = { ...s, ...patch };
-      n.impostors = Math.min(n.impostors, impostorCap(n));
-      return n;
-    });
+  const updateSetup = (patch: Partial<RoomSettings>) => setSetup((s) => ({ ...s, ...patch }));
 
-  const cardFront = (card: Card, mode: Mode, label?: string) => {
+  const cardFront = (card: Card, mode: Mode) => {
     if (card.impostor) {
       const hint = card.hint && wordText(card.hint, lang);
       return (
         <>
           <Mask className="mask" />
-          {label && <small>{label}</small>}
           <span className="big">{t.impostor}</span>
           {hint ? (
             <span className="tip hint">
@@ -156,7 +126,7 @@ export default function Game() {
     const w = wordText(card.word, lang);
     return (
       <>
-        <small>{label ? `${label} · ${t.yourWord}` : t.yourWord}</small>
+        <small>{t.yourWord}</small>
         <span className="big">{w.main}</span>
         {w.sub && <span className="sub">{w.sub}</span>}
         <span className="tip">{mode === 2 ? t.undercoverTip : t.describeTip}</span>
@@ -225,39 +195,15 @@ export default function Game() {
           </button>
         </div>
         <h2>{t.setup}</h2>
-        <span className="h">{t.phones}</span>
+        <span className="h">{t.impostors}</span>
         <div className="chips">
-          {(["own", "pass"] as const).map((h) => (
-            <button key={h} aria-pressed={setup.how === h} onClick={() => updateSetup({ how: h })}>
-              {h === "own" ? t.ownPhones : t.passPhone}
+          {[1, 2, 3].map((n) => (
+            <button key={n} aria-pressed={setup.impostors === n} onClick={() => updateSetup({ impostors: n })}>
+              {n}
             </button>
           ))}
         </div>
-        {setup.how === "pass" && (
-          <>
-            <span className="h">{t.players}</span>
-            <div className="step">
-              <button aria-label="−" onClick={() => updateSetup({ players: Math.max(MIN_PLAYERS, setup.players - 1) })}>
-                −
-              </button>
-              <span className="big">{setup.players}</span>
-              <button aria-label="+" onClick={() => updateSetup({ players: Math.min(MAX_PLAYERS, setup.players + 1) })}>
-                +
-              </button>
-            </div>
-          </>
-        )}
-        <span className="h">{t.impostors}</span>
-        <div className="chips">
-          {[1, 2, 3]
-            .filter((n) => n <= impostorCap(setup))
-            .map((n) => (
-              <button key={n} aria-pressed={setup.impostors === n} onClick={() => updateSetup({ impostors: n })}>
-                {n}
-              </button>
-            ))}
-        </div>
-        {setup.how === "own" && setup.impostors > 1 && <p className="small mute">{t.impostorsCap}</p>}
+        {setup.impostors > 1 && <p className="small mute">{t.impostorsCap}</p>}
         <span className="h">{t.words}</span>
         <div className="chips">
           {Array.from({ length: CATEGORY_COUNT }, (_, i) => (
@@ -281,7 +227,7 @@ export default function Game() {
           </div>
         )}
         <div className="stack">
-          <button onClick={start}>{setup.how === "own" ? t.createGame : t.startPass}</button>
+          <button onClick={start}>{t.createGame}</button>
         </div>
       </>
     );
@@ -455,71 +401,7 @@ export default function Game() {
     }
   }
 
-  const passGame = pass ? decodeGame(pass.code) : null;
-  if (screen === "pass" && pass && passGame) {
-    const d = deal(passGame, pass.round);
-    const i = pass.index;
-    const card = i <= passGame.players ? passCard(passGame, d, i) : null;
-    const top = (
-      <div className="top">
-        <span className="pill">{t.round(pass.round)}</span>
-        <button
-          className="link"
-          onClick={() => {
-            setPass(null);
-            go("home");
-          }}
-        >
-          {t.endGame}
-        </button>
-      </div>
-    );
-    body = card ? (
-      <>
-        {top}
-        <h2 className="center">{flipped ? t.player(i) : t.passTo(i)}</h2>
-        <SecretCard flipped={flipped} onToggle={() => setFlipped(!flipped)} backLabel={t.tapToLook(i)} impostor={card.impostor}>
-          {cardFront(card, passGame.mode, t.player(i))}
-        </SecretCard>
-        <div className="stack">
-          {flipped ? (
-            <button
-              onClick={() => {
-                setPass({ ...pass, index: i + 1 });
-                setFlipped(false);
-              }}
-            >
-              {i < passGame.players ? t.hidePass(i + 1) : t.hideFinish}
-            </button>
-          ) : (
-            <p className="mute small center">
-              {i} / {passGame.players}
-            </p>
-          )}
-        </div>
-      </>
-    ) : (
-      <>
-        {top}
-        <h2>{t.allSeen}</h2>
-        <div className="note">
-          <b>{t.goesFirst(t.player(d.starter))}</b> {t.oneWordEach}
-        </div>
-        <div className="stack">
-          <button
-            onClick={() => {
-              setPass({ ...pass, round: pass.round + 1, index: 1 });
-              go("pass");
-            }}
-          >
-            {t.nextRound}
-          </button>
-        </div>
-      </>
-    );
-  }
-
-  // Fallback, e.g. a saved pass-the-phone game that no longer decodes.
+  // Fallback, should no screen match.
   if (!body) {
     body = (
       <div className="stack">

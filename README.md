@@ -3,15 +3,15 @@
 Everyone gets the same secret word, except the impostor. Each player says one word about it, then everyone votes.
 Free, no ads, no accounts. English, Mongolian, or both.
 
-## Ways to play
+## How to play
 
-- **Everyone uses their own phone.** The host creates a game and gets a 4-character code and a QR code. Friends scan the QR code (or type the code) and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
-  After each round, everyone taps **Next round**. When the last person taps, every phone gets its new card at the same moment. People who join mid-game get a card from the next round.
-- **Pass one phone around.** Each player taps to see their card, hides it, and passes the phone on.
+Everyone uses their own phone. The host creates a game and gets a 4-character code and a QR code. Friends scan the QR code (or type the code) and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
+
+After each round, everyone taps **Next round**. When the last person taps, every phone gets its new card at the same moment. People who join mid-game get a card from the next round.
 
 Modes: **Classic** (impostor gets no word), **With hint** (impostor gets a similar word as a hint), **Undercover** (impostor gets a similar word and doesn't know they're the impostor).
 
-## How the online game works
+## How it works
 
 The app runs on one Node server (`server.ts`) that serves the Next.js pages and a [socket.io](https://socket.io) game server on the same port. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
 
@@ -48,7 +48,7 @@ The QR code always uses the domain the site is opened on, so it keeps working if
 
 - Words: `lib/words.ts`. Each entry is a pair of similar words, each word as `[English, Mongolian]`. Undercover and Hint modes give the impostor the other word in the pair.
 - Screen text in English and Mongolian: `lib/i18n.ts`.
-- Dealing and pass-the-phone games: `lib/engine.ts`. Online games: `server/rooms.ts`. Messages between phones and server: `lib/protocol.ts`.
+- Rules shared by phones and server (impostor limits, what goes on a card): `lib/engine.ts`. Rooms and dealing: `server/rooms.ts`. Messages between phones and server: `lib/protocol.ts`.
 
 ## Stack
 
