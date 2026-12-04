@@ -23,6 +23,13 @@ describe("Werewolf's rules", () => {
     }
   });
 
+  it("captions are short, as they are read aloud", () => {
+    for (const lang of LANGS)
+      for (const [id, captions] of Object.entries(rulesStrings(lang).scenes))
+        for (const c of captions.flatMap((c) => (typeof c === "string" ? [c] : [...c])))
+          assert.ok(c.length <= 100, `${lang}.${id}: ${c.length} characters: "${c}"`);
+  });
+
   it("English and Mongolian have the same texts, none empty", () => {
     const shape = (v: unknown, key: string, out: string[] = []): string[] => {
       if (Array.isArray(v)) v.forEach((x, i) => shape(x, `${key}.${i}`, out));

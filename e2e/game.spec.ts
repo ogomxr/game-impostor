@@ -6,7 +6,8 @@ import { GAME_VERSION } from "../lib/protocol";
 type Phones = { open(path?: string, size?: { width: number; height: number }): Promise<Page>; errors: string[] };
 
 // `phones` opens phones that record page errors (tests check there were none) and closes them after
-// the test, so their connections don't linger into the next one.
+// the test, so their connections don't linger into the next one. Their speech is silent, and ends
+// soon after it starts: the device's voice would otherwise talk out loud while the tests run.
 const test = base.extend<{ phones: Phones }>({
   phones: async ({ browser, baseURL }, use) => {
     const errors: string[] = [];
@@ -16,6 +17,7 @@ const test = base.extend<{ phones: Phones }>({
       async open(path = "/", size) {
         const name = `phone ${contexts.length + 1}`;
         const context = await browser.newContext({ ...devices["Pixel 7"], ...(size && { viewport: size }), baseURL });
+        await context.addInitScript(silentSpeech);
         contexts.push(context);
         const page = await context.newPage();
         page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
@@ -28,10 +30,16 @@ const test = base.extend<{ phones: Phones }>({
   },
 });
 
-// The start page: Ominigames' list of games, each a button that opens its settings.
+function silentSpeech() {
+  if (typeof speechSynthesis === "undefined") return;
+  speechSynthesis.speak = (u: SpeechSynthesisUtterance) => void setTimeout(() => u.dispatchEvent(new Event("end")), 200);
+  speechSynthesis.cancel = () => {};
+}
+
+// The start page: Ominigames' list of games, each a link to its own page, with its settings.
 const home = (page: Page) => page.getByRole("heading", { level: 1, name: "Ominigames" });
-const impostor = (page: Page) => page.getByRole("button", { name: /^Impostor/ });
-const wolves = (page: Page) => page.getByRole("button", { name: /^Werewolf/ });
+const impostor = (page: Page) => page.getByRole("link", { name: /^Impostor/ });
+const wolves = (page: Page) => page.getByRole("link", { name: /^Werewolf/ });
 
 async function createGame(host: Page) {
   await impostor(host).click();
@@ -103,7 +111,7 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
 
   const byLink = await p.open(`/${code}`);
   const byCode = await p.open();
-  await byCode.getByRole("button", { name: "Join with a code" }).click();
+  await byCode.getByRole("link", { name: "Join with a code" }).click();
   await byCode.getByLabel("Game code").fill(`${code.slice(0, 2)} ${code.slice(2)}`); // as read out: "48 27"
   await byCode.getByRole("button", { name: "Join", exact: true }).click();
   const third = await p.open(`/${code}`);
@@ -122,10 +130,10 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
   expect(p.errors).toEqual([]);
 });
 
-test("each game has its own address, and only a game's page keeps a connection open", async ({ phones: p }) => {
+test("each game being played has its own address, and only a game's page keeps a connection open", async ({ phones: p }) => {
   const host = await p.open();
   const code = await createGame(host);
-  await expect(host).toHaveURL(new RegExp(`/${code}$`));
+  await expect(host).toHaveURL(new RegExp(`/impostor/${code}$`));
 
   const friend = await p.open("about:blank");
   const sockets: WebSocket[] = [];
@@ -133,15 +141,15 @@ test("each game has its own address, and only a game's page keeps a connection o
   await friend.goto("/");
   await friend.waitForLoadState("networkidle");
   expect(sockets, "the start page opens no connection").toHaveLength(0);
-  await friend.getByRole("button", { name: "Join with a code" }).click();
+  await friend.getByRole("link", { name: "Join with a code" }).click();
   await friend.getByLabel("Game code").fill(code);
   await friend.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(friend).toHaveURL(new RegExp(`/${code}$`));
+  await expect(friend).toHaveURL(new RegExp(`/impostor/${code}$`)); // the code alone becomes the game's full address
   await expect(host.locator(".joined .count")).toHaveText("2");
 
-  // Back to the start page: the connection closes, and the friend is offline in the game, not out of it.
+  // Back to the join page: the connection closes, and the friend is offline in the game, not out of it.
   await friend.goBack();
-  await expect(home(friend)).toBeVisible();
+  await expect(friend).toHaveURL(/\/join$/);
   await expect.poll(() => sockets.length > 0 && sockets.every((ws) => ws.isClosed())).toBe(true);
   await expect(host.locator(".joined .count")).toHaveText("1");
   await expect(host.getByText("1 offline")).toBeVisible();
@@ -152,7 +160,7 @@ test("each game has its own address, and only a game's page keeps a connection o
 
   // QR codes from before games had their own address link to /?join=CODE.
   const old = await p.open(`/?join=${code}`);
-  await expect(old).toHaveURL(new RegExp(`/${code}$`));
+  await expect(old).toHaveURL(new RegExp(`/impostor/${code}$`));
   await expect(host.locator(".joined .count")).toHaveText("3");
   expect(p.errors).toEqual([]);
 });
@@ -270,7 +278,7 @@ test("game codes are 4 digits", async ({ phones: p, request }) => {
 
 test("the code field brings up the number pad, and a wrong code shows an error", async ({ phones: p }) => {
   const page = await p.open();
-  await page.getByRole("button", { name: "Join with a code" }).click();
+  await page.getByRole("link", { name: "Join with a code" }).click();
   await expect(page.getByLabel("Game code")).toHaveAttribute("inputmode", "numeric");
   await page.getByLabel("Game code").fill("12");
   await page.getByRole("button", { name: "Join", exact: true }).click();
@@ -280,8 +288,8 @@ test("the code field brings up the number pad, and a wrong code shows an error",
   await page.getByLabel("Game code").fill("0000"); // codes start at 1000
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.locator(".err")).toHaveText("No game with that code is running.");
-  // Back on the start page, which keeps no connection open.
-  await expect(page).toHaveURL(/\/$/);
+  // Back on the join page, which keeps no connection open.
+  await expect(page).toHaveURL(/\/join$/);
   await expect.poll(() => sockets.length > 0 && sockets.every((ws) => ws.isClosed())).toBe(true);
   expect(p.errors).toEqual([]);
 });
@@ -316,14 +324,51 @@ test("the start page lists the games, and each remembers its settings", async ({
   await expect(page.getByText("You read out the calls")).toBeVisible();
   await page.getByRole("button", { name: "Doctor" }).click();
   await page.getByRole("button", { name: "3 min" }).click();
-  await page.reload();
-  await wolves(page).click();
+  await page.reload(); // still Werewolf's page
   await expect(page.getByRole("button", { name: "Me", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Doctor" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "3 min" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("link", { name: "Back" }).click();
   await impostor(page).click();
   await expect(page.locator(".brand")).toHaveText("Impostor");
+  expect(p.errors).toEqual([]);
+});
+
+test("each game has its own page, which the browser's Back and Forward know", async ({ phones: p, request }) => {
+  const page = await p.open("/werewolf");
+  await expect(page.locator(".brand")).toHaveText("Werewolf");
+  await expect(page).toHaveTitle("Werewolf — Ominigames");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/werewolf$/);
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(home(page)).toBeVisible();
+  await expect(page).toHaveTitle("Ominigames — party games");
+  await impostor(page).click();
+  await expect(page).toHaveURL(/\/impostor$/);
+  await expect(page).toHaveTitle("Impostor — Ominigames");
+  await page.goBack();
+  await expect(home(page)).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Undercover" })).toBeVisible();
+  await page.goto("/join");
+  await expect(page.getByLabel("Game code")).toBeVisible();
+  // Addresses that are no page of the site.
+  for (const path of ["/chess", "/werewolf/12", "/werewolf/1234/x", "/join/1234"]) expect((await request.get(path)).status(), path).toBe(404);
+  expect(p.errors).toEqual([]);
+});
+
+test("a game's address names its game, whatever address it was opened at", async ({ phones: p }) => {
+  const host = await p.open("/werewolf");
+  await host.getByRole("button", { name: "Create game" }).click();
+  await expect(host.locator(".codebox .code")).toHaveText(/^\d{4}$/);
+  const code = (await host.locator(".codebox .code").textContent())!;
+  await expect(host).toHaveURL(new RegExp(`/werewolf/${code}$`));
+  await expect(host).toHaveTitle("Werewolf — Ominigames");
+  // Opened as another game's, or as the code alone: it becomes the game's own address.
+  for (const path of [`/impostor/${code}`, `/${code}`]) {
+    const friend = await p.open(path);
+    await expect(friend).toHaveURL(new RegExp(`/werewolf/${code}$`));
+    await expect(friend.locator(".brand")).toHaveText("Werewolf");
+  }
   expect(p.errors).toEqual([]);
 });
 
@@ -336,24 +381,28 @@ test("Werewolf's animated rules: chapters, the mayor's calls, and who wins", asy
   await page.getByRole("button", { name: "Watch how to play" }).click();
   const show = page.getByRole("dialog", { name: "Watch how to play" });
   const caption = show.locator(".xCaption");
-  await expect(caption).toHaveText(/^Werewolf: a village of friends/);
+  await expect(caption).toHaveText(/^Friends in one room/);
   await expect(page.locator("html")).toHaveCSS("overflow", "hidden"); // the page behind stays still
+  // The voice reads the captions; it can be turned off, and stays off.
+  await show.getByRole("button", { name: "Sound off" }).click();
+  await expect(show.getByRole("button", { name: "Sound on" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("ominigames-rules-sound"))).toBe("off");
   await show.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(caption).toHaveText(/^Everyone gets a secret card/);
+  await expect(caption).toHaveText(/^Everyone gets a secret role card/);
   await expect(show.locator(".xCall")).toHaveText("The app saysEveryone, look at your card."); // the quotation marks are drawn by <q>
   await page.keyboard.press("ArrowLeft");
-  await expect(caption).toHaveText(/^Werewolf: a village of friends/);
+  await expect(caption).toHaveText(/^Friends in one room/);
 
   // The night with a host reading out the calls: the captions follow.
   await show.getByRole("button", { name: "Night", exact: true }).click();
   await expect(caption).toContainText("The app calls each role in turn");
   await show.getByRole("button", { name: "A host" }).click();
-  await expect(caption).toContainText("The mayor calls each role in turn");
+  await expect(caption).toContainText("The mayor calls each role, then taps Next");
   await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outThe village sleeps\./);
 
   // Who wins: the village once every werewolf is out, the werewolves once they're as many as the rest.
   await show.getByRole("button", { name: "Who wins" }).click();
-  await expect(caption).toHaveText(/^Two ways to win/);
+  await expect(caption).toHaveText(/^The village wins when every werewolf is out/);
   await expect(show.locator(".score .n")).toHaveText(["3", "7"]);
   await show.getByRole("button", { name: "Next", exact: true }).click();
   await expect(show.locator(".banner")).toHaveText("The village wins!");
@@ -432,11 +481,12 @@ test("Werewolf: a whole game, with the host as the mayor", async ({ phones: p, r
   await witch.page.getByRole("button", { name: "What does my role do?" }).click();
   const sheet = witch.page.getByRole("dialog", { name: "What does my role do?" });
   await expect(sheet).toContainText("Team: the village");
-  await expect(sheet).toContainText("Your saving potion saves that person.");
+  await expect(sheet).toContainText("Your saving potion saves them.");
   await expect(sheet).toContainText("You win when every werewolf is out");
   await sheet.getByRole("button", { name: "Watch it animated" }).click();
   const show = witch.page.getByRole("dialog", { name: "Watch how to play" });
   await expect(show.locator(".xCaption")).toHaveText("The witch sees who the werewolves chose.");
+  await expect(show.getByRole("button", { name: /^Sound/ })).toHaveCount(0); // no voice: the room would hear her role
   await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outWitch, wake up\./); // the quotation marks are drawn by <q>
   await show.getByRole("button", { name: "Close" }).click();
   await expect(show).toHaveCount(0);

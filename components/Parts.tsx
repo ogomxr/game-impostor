@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef } from "react";
 import type { Strings } from "@/lib/i18n";
 import { gamePath } from "@/lib/address";
+import type { GameKind } from "@/lib/protocol";
 import { QrCode } from "./QrCode";
 import { Mask } from "./SecretCard";
 
@@ -60,13 +61,13 @@ export function Spinner() {
   return <span className="spin" aria-hidden="true" />;
 }
 
-export function Invite({ t, code }: { t: Strings; code: string }) {
+export function Invite({ t, code, kind }: { t: Strings; code: string; kind: GameKind }) {
   const { origin, host } = window.location; // the address the site is open on, custom domains included
   return (
     <div className="codebox">
       <p className="small">{t.gameCode}</p>
       <div className="code">{code}</div>
-      <QrCode value={origin + gamePath(code)} label={t.scanToJoin} />
+      <QrCode value={origin + gamePath(code, kind)} label={t.scanToJoin} />
       <p className="small">{t.scanOrEnter(host)}</p>
     </div>
   );

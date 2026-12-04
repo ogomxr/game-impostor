@@ -2,9 +2,10 @@
 
 // Werewolf's rules as a short animated show, over the whole screen: a village of ten, three of them
 // werewolves, goes through a night and a day, then the two ways to win. Each beat changes the picture
-// and its caption, and plays on by itself; chapters, back and next jump around. The night's calls
-// are said by the app or read out by a host: the viewer chooses which (`mayor`). What each beat shows
-// is in lib/explainer.ts, the captions in lib/i18n-rules.ts.
+// and its caption, and plays on by itself; chapters, back and next jump around. A voice reads each
+// caption aloud (speech.ts), and the beat waits for it. The night's calls are said by the app or read
+// out by a host: the viewer chooses which (`mayor`). What each beat shows is in lib/explainer.ts, the
+// captions in lib/i18n-rules.ts.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CHAPTERS, playlist, roleAt, score, VILLAGE, type Beat, type Call, type Line, type Mark } from "@/lib/explainer";
@@ -13,19 +14,25 @@ import { caption, rulesStrings, type RulesStrings } from "@/lib/i18n-rules";
 import { wolvesStrings, type WolvesStrings } from "@/lib/i18n-wolves";
 import type { Mayor, Role, Turn } from "@/lib/wolves";
 import { RoleGlyph } from "./RoleArt";
+import { primeSpeech, sayLines, voiceFor } from "./speech";
 
 type Props = {
   lang: Lang;
   mayor: Mayor; // the game's mayor, shown first
   roles?: readonly Role[]; // the game's roles: the scenes of the others are left out
   start?: Role | "win"; // a role's scene, which plays and stops, or the chapter on who wins
+  quiet?: boolean; // no voice: on a player's own phone in a game, a sound would tell the room their role
   onClose: () => void;
 };
 
-// Long enough to read the caption and the call aloud, slowly.
-const beatMs = (text: string, call: string | null) => Math.min(12000, Math.max(3800, 1400 + text.length * 52 + (call?.length ?? 0) * 22));
+const SOUND_KEY = "ominigames-rules-sound"; // localStorage: "off" when the viewer turned the voice off
 
-export function Explainer({ lang, mayor: gameMayor, roles, start, onClose }: Props) {
+// Without the voice: long enough to read the caption and the call, slowly.
+const readMs = (text: string, call: string | null) => Math.min(12000, Math.max(3800, 1400 + text.length * 52 + (call?.length ?? 0) * 22));
+// With it: about as long as the voice takes. The beat also waits for the voice to finish.
+const voiceMs = (chars: number) => Math.max(2500, 600 + chars * 58);
+
+export function Explainer({ lang, mayor: gameMayor, roles, start, quiet, onClose }: Props) {
   const rr = rulesStrings(lang);
   const tt = wolvesStrings(lang);
   const items = useMemo(() => playlist(roles), [roles]);
@@ -38,6 +45,15 @@ export function Explainer({ lang, mayor: gameMayor, roles, start, onClose }: Pro
   const [done, setDone] = useState(false); // stopped at the end, or at the end of the role's scene
   const [mayor, setMayor] = useState(gameMayor);
   const [full, setFull] = useState(false);
+  const canTalk = !quiet && voiceFor(lang) !== null;
+  const [sound, setSound] = useState(() => {
+    try {
+      return localStorage.getItem(SOUND_KEY) !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const talking = canTalk && sound;
   // A role's own scene plays alone, then stops: Next goes on with the rest.
   const until = useRef(start && start !== "win" ? items.map((x) => x.scene).lastIndexOf(items[first].scene) : null);
   const ref = useRef<HTMLDialogElement>(null);
@@ -49,29 +65,54 @@ export function Explainer({ lang, mayor: gameMayor, roles, start, onClose }: Pro
   const shown: Mayor = beat.mayor && beat.mayor !== "both" ? beat.mayor : mayor;
   const text = caption(rr.scenes[item.scene.id][item.index], shown);
   const call = beat.call ? callText(tt, beat.call) : null;
-  const ms = beatMs(text, call);
+  const callNew = !!call && items[at - 1]?.beat.call !== beat.call; // said aloud where it starts, not again
+  const ms = talking ? voiceMs(text.length + (callNew ? call.length : 0)) : readMs(text, call);
 
-  // The beat's clock: it keeps what is left of the beat while paused.
-  const key = `${at}:${ms}`;
+  // The beat's clock: it keeps what is left of the beat while paused. The next beat comes when the
+  // time is up and the voice has finished. Paused, the voice stops, and says the beat again on Play.
+  const key = `${at}:${shown}:${ms}`;
   const clock = useRef({ key: "", left: 0 });
   useEffect(() => {
     if (clock.current.key !== key) clock.current = { key, left: ms };
     if (!playing) return;
     const mine = clock.current;
     const began = Date.now();
-    const timer = setTimeout(() => {
-      mine.left = 0;
+    let timeUp = false;
+    let said = !talking;
+    const next = () => {
+      if (!timeUp || !said) return;
       if (at === until.current || at === items.length - 1) {
         until.current = null;
         setPlaying(false);
         setDone(true);
       } else setAt(at + 1);
+    };
+    const timer = setTimeout(() => {
+      mine.left = 0;
+      timeUp = true;
+      next();
     }, mine.left);
+    const hush = talking
+      ? sayLines(lang, callNew ? [{ text: call, pitch: 0.85 }, { text }] : [{ text }], () => {
+          said = true;
+          next();
+        })
+      : () => {};
     return () => {
       clearTimeout(timer);
+      hush();
       mine.left = Math.max(0, mine.left - (Date.now() - began));
     };
-  }, [key, playing]);
+  }, [key, playing, talking]);
+
+  const toggleSound = () => {
+    const on = !sound;
+    setSound(on);
+    try {
+      localStorage.setItem(SOUND_KEY, on ? "on" : "off");
+    } catch {}
+    if (on) primeSpeech();
+  };
 
   const go = (i: number) => {
     setAt(Math.max(0, Math.min(items.length - 1, i)));
@@ -138,6 +179,7 @@ export function Explainer({ lang, mayor: gameMayor, roles, start, onClose }: Pro
         onClose();
       }}
       onKeyDown={onKey}
+      onPointerUp={primeSpeech} // lets the voice speak on phones that need a tap first
     >
       <div className="xTop">
         <nav ref={chapters} className="xChapters" aria-label={rr.watch}>
@@ -154,6 +196,11 @@ export function Explainer({ lang, mayor: gameMayor, roles, start, onClose }: Pro
           ))}
         </nav>
         <span className="xTools">
+          {canTalk && (
+            <button className="xIcon" aria-label={sound ? rr.soundOff : rr.soundOn} title={sound ? rr.soundOff : rr.soundOn} onClick={toggleSound}>
+              <Icon name={sound ? "sound" : "muted"} />
+            </button>
+          )}
           {canFull && (
             <button className="xIcon" aria-label={full ? rr.exitFullScreen : rr.fullScreen} title={full ? rr.exitFullScreen : rr.fullScreen} onClick={toggleFull}>
               <Icon name={full ? "shrink" : "expand"} />
@@ -532,6 +579,8 @@ const ICONS = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
+  sound: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9a4.2 4.2 0 0 1 0 6M18.8 6.3a8 8 0 0 1 0 11.4" />,
+  muted: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16.5 9.5l5 5M21.5 9.5l-5 5" />,
   phone: (
     <>
       <rect x="7" y="3" width="10" height="18" rx="2" />

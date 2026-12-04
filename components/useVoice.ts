@@ -5,12 +5,11 @@
 // their eyes closed know when to open them. Only that one device speaks: the calls are the same
 // whatever anyone's role, so they give nothing away. A sound from a player's own phone would.
 //
-// Browsers speak with the voices the device has. Mongolian voices are rare, so without one Mongolian
-// is read by a Russian voice, which reads Cyrillic closely enough (ө and ү as о and у). With neither,
-// the chime still sounds and the screen shows the words.
+// The voices: speech.ts.
 
 import { useEffect, useRef, useState } from "react";
 import type { Lang } from "@/lib/i18n";
+import { voiceFor } from "./speech";
 
 const KEY = "ominigames-voice"; // localStorage: "off" when muted
 
@@ -77,22 +76,6 @@ export function useVoice(lang: Lang, active: boolean) {
   }
 
   return { on, toggle, say, unlock };
-}
-
-type Voice = { voice: SpeechSynthesisVoice | null; lang: string; read: (s: string) => string };
-
-const asRussian = (s: string) => s.replace(/ө/g, "о").replace(/Ө/g, "О").replace(/ү/g, "у").replace(/Ү/g, "У");
-
-function voiceFor(lang: Lang): Voice | null {
-  const voices = speechSynthesis.getVoices();
-  const find = (code: string) => voices.find((v) => v.lang.toLowerCase().startsWith(code)) ?? null;
-  if (lang === "en") return { voice: find("en"), lang: "en-US", read: (s) => s };
-  const mn = find("mn");
-  if (mn) return { voice: mn, lang: "mn-MN", read: (s) => s };
-  const ru = find("ru");
-  // Voices still loading: ask for Russian by its language, which the browser picks when it has one.
-  if (ru || voices.length === 0) return { voice: ru, lang: "ru-RU", read: asRussian };
-  return null;
 }
 
 // Two soft notes.

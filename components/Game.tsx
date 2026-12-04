@@ -1,25 +1,25 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { CATEGORIES } from "@/lib/words";
 import { CATEGORY_COUNT, MODES } from "@/lib/engine";
 import { CODE_LENGTH, normalizeCode, parseSettings, type GameKind, type RoomError, type RoomSettings } from "@/lib/protocol";
 import { DEFAULT_SETTINGS, SPECIALS, TALK_SECONDS, parseWolvesSettings, type Mayor, type WolvesSettings } from "@/lib/wolves";
-import { gameAt, gamePath } from "@/lib/address";
+import { HOME, JOIN, gamePath, isCode, placeAt, setupPath, type Place } from "@/lib/address";
 import { LANGS, categoryName, strings, type Lang } from "@/lib/i18n";
 import { wolvesStrings } from "@/lib/i18n-wolves";
 import { rulesStrings } from "@/lib/i18n-rules";
 import { Explainer } from "./Explainer";
+import { primeSpeech } from "./speech";
 import { RoleArt } from "./RoleArt";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
 import { savedGame, useRoom, wakeServer } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
 
-// The start page's screens: the list of games, a game's settings, and joining with a code. A game is
-// on its own address, such as /4209 (lib/address.ts).
-type Screen = "home" | "setup" | "join";
+// Every page of the site: the list of games, each game's own page (its settings), joining with a code,
+// and a game being played. The address says which (lib/address.ts).
 type Saved = { lang?: string; setup?: Partial<RoomSettings>; wolves?: Partial<WolvesSettings> };
 type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded" | "hostEnded";
 
@@ -28,9 +28,9 @@ const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
 const MAYORS: readonly Mayor[] = ["app", "host"];
 const ERROR_KEY: Record<RoomError, ErrorKey> = { not_found: "noGame", full: "roomFull", busy: "tryAgain", bad_request: "tryAgain" };
 
-// The pages go between the start page and a game's address with the browser's own history, which
-// Next.js follows without loading anything: usePathname changes, and this component stays, with the
-// game's connection in useRoom.
+// The pages go from one address to another with the browser's own history, which Next.js follows
+// without loading anything: usePathname changes, and this component stays, with the game's
+// connection in useRoom.
 function goTo(path: string, how: "push" | "replace") {
   if (window.location.pathname + window.location.search === path) return;
   if (how === "push") window.history.pushState(null, "", path);
@@ -39,11 +39,11 @@ function goTo(path: string, how: "push" | "replace") {
 
 export default function Game() {
   const room = useRoom();
-  const at = gameAt(usePathname()); // the game whose address this is
+  const place: Place = placeAt(usePathname()) ?? { page: "home" };
+  const at = place.page === "game" ? place.code : null; // the game whose address this is
   const [restored, setRestored] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
-  const [screen, setScreen] = useState<Screen>("home");
-  const [kind, setKind] = useState<GameKind>("impostor"); // the game being set up
+  const made = useRef<GameKind>("impostor"); // the game this tab asked to create
   const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP); // Impostor's settings
   const [wolves, setWolves] = useState<WolvesSettings>(DEFAULT_SETTINGS); // Wolves'
   const [joinInput, setJoinInput] = useState("");
@@ -74,10 +74,10 @@ export default function Game() {
   // then is still at /: both go to that game's address. Not on the first render: Next.js follows
   // history changes only from its own first effects on, which run after this component's.
   useEffect(() => {
-    if (!restored || at) return;
+    if (!restored || place.page !== "home") return;
     const params = new URLSearchParams(window.location.search);
     const old = params.has("join") ? normalizeCode(params.get("join") ?? "") : savedGame();
-    if (old !== null) goTo(gameAt(gamePath(old)) ? gamePath(old) : "/", "replace");
+    if (old !== null) goTo(isCode(old) ? gamePath(old, null) : HOME, "replace");
   }, [restored]); // once, on opening the page
 
   useEffect(() => {
@@ -91,22 +91,34 @@ export default function Game() {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  // The tab's title names the game, as each page's own title does when it is loaded (lib/meta.ts).
+  const named = room.view && room.code === at ? (room.view.game ?? "impostor") : place.page === "setup" || place.page === "game" ? place.kind : null;
+  useEffect(() => {
+    if (!restored) return;
+    const name = named === "wolves" ? wolvesStrings(lang).title : named === "impostor" ? strings(lang).title : null;
+    document.title = name ? `${name} — Ominigames` : "Ominigames — party games";
+  }, [restored, lang, named]);
+
   // The address says which game this tab is in: opening it joins the game, or rejoins it after a
-  // reload. Going from it to the start page with the browser's Back button takes this phone offline in
+  // reload. Going from it to another page with the browser's Back button takes this phone offline in
   // the game, which keeps its place and card for a while, and Forward brings it back.
   useEffect(() => {
     if (!restored) return;
     if (at) room.join(at);
-    else if (room.code) {
-      room.close();
-      setScreen("home");
-    }
+    else if (room.code) room.close();
   }, [restored, at]); // room.code as it is when the address changes
 
   // A game this tab created gets its address once its code is here.
   useEffect(() => {
-    if (room.code && room.code !== at) goTo(gamePath(room.code), "push");
+    if (room.code && room.code !== at) goTo(gamePath(room.code, made.current), "push");
   }, [room.code]); // the address as it is when the code comes
+
+  // Once the game is here, its address names it: a code alone (/4209), or another game's name, becomes
+  // the game's full address (/werewolf/4209).
+  const playing = room.view && room.code === at ? (room.view.game ?? "impostor") : null;
+  useEffect(() => {
+    if (at && playing) goTo(gamePath(at, playing), "replace");
+  }, [at, playing]);
 
   // The server couldn't create or find the game: the start page says why.
   useEffect(() => {
@@ -115,12 +127,11 @@ export default function Game() {
     if (f.during === "play" || (f.during === "rejoin" && f.error === "not_found")) {
       // The game this phone was in is gone (the host ended it, or the server restarted): back to the start.
       setError(f.during === "play" ? "hostEnded" : "gameEnded");
-      setScreen("home");
+      goTo(HOME, "replace");
     } else {
       setError(ERROR_KEY[f.error]);
-      setScreen(f.during === "create" ? "setup" : "join");
+      goTo(f.during === "create" ? setupPath(made.current) : JOIN, "replace");
     }
-    goTo("/", "replace");
   }, [room.failure]);
 
   if (!restored) return null;
@@ -129,22 +140,36 @@ export default function Game() {
   const tt = wolvesStrings(lang);
   const catName = (i: number) => categoryName(i, lang, CATEGORIES);
 
-  const go = (s: Screen) => {
-    setScreen(s);
+  // To another page of the site, which keeps the browser's Back and Forward.
+  const open = (path: string) => {
     setError(null);
+    goTo(path, "push");
     window.scrollTo(0, 0);
   };
+  // A link to a page: a plain tap opens it here, and it can still open in a new tab.
+  const link = (path: string, className: string, children: ReactNode) => (
+    <a
+      href={path}
+      className={className}
+      onClick={(e: MouseEvent) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        open(path);
+      }}
+    >
+      {children}
+    </a>
+  );
   const submitJoin = (e: FormEvent) => {
     e.preventDefault();
     const code = normalizeCode(joinInput);
-    if (!gameAt(gamePath(code))) return setError("badCode");
-    setError(null);
-    goTo(gamePath(code), "push"); // the game's address joins it
+    if (!isCode(code)) return setError("badCode");
+    open(gamePath(code, null)); // the game's address joins it
   };
   const leave = () => {
     room.leave();
-    goTo("/", "replace");
-    go("home");
+    goTo(HOME, "replace");
+    setError(null);
   };
   const errorLine = error && (
     <p className="err" role="alert">
@@ -153,11 +178,9 @@ export default function Game() {
   );
   const updateSetup = (patch: Partial<RoomSettings>) => setSetup((s) => ({ ...s, ...patch }));
   const updateWolves = (patch: Partial<WolvesSettings>) => setWolves((s) => ({ ...s, ...patch }));
-  const setUp = (game: GameKind) => {
-    setKind(game);
-    go("setup");
-  };
+  const kind: GameKind = place.page === "setup" ? place.kind : "impostor"; // the game being set up
   const create = () => {
+    made.current = kind;
     room.create(kind === "wolves" ? { game: "wolves", settings: wolves } : { game: "impostor", settings: setup }); // its address comes with its code
     setError(null);
     window.scrollTo(0, 0);
@@ -179,19 +202,13 @@ export default function Game() {
     </div>
   );
 
-  const back = (
-    <div className="top">
-      <button className="link back" onClick={() => go("home")}>
-        ← {t.back}
-      </button>
-    </div>
-  );
+  const back = <div className="top">{link(HOME, "btn link back", <>← {t.back}</>)}</div>;
 
   let body: ReactNode;
 
   if (inGame) {
     body = <RoomScreen t={t} lang={lang} room={room} onLeave={leave} />;
-  } else if (screen === "setup" && kind === "wolves") {
+  } else if (place.page === "setup" && kind === "wolves") {
     body = (
       <>
         {back}
@@ -233,7 +250,13 @@ export default function Game() {
         </div>
         {createButton}
         <div className="stack">
-          <button className="ghost watch" onClick={() => setWatching(true)}>
+          <button
+            className="ghost watch"
+            onClick={() => {
+              primeSpeech();
+              setWatching(true);
+            }}
+          >
             {rulesStrings(lang).watch}
           </button>
         </div>
@@ -248,7 +271,7 @@ export default function Game() {
         {howTo(tt.how)}
       </>
     );
-  } else if (screen === "setup") {
+  } else if (place.page === "setup") {
     body = (
       <>
         {back}
@@ -283,7 +306,7 @@ export default function Game() {
         {howTo(t.how)}
       </>
     );
-  } else if (screen === "join") {
+  } else if (place.page === "join") {
     body = (
       <>
         {back}
@@ -308,37 +331,41 @@ export default function Game() {
       </>
     );
   } else {
-    // The games: each opens its settings, where the game is created.
+    // The games: each links to its own page, with its settings, where the game is created.
     body = (
       <>
         <h1>{t.site}</h1>
         <p className="mute">{t.siteTagline}</p>
         {errorLine}
         <div className="games">
-          <button className="game" onClick={() => setUp("impostor")}>
-            <span className="art">
-              <Mask />
-            </span>
-            <span>
-              <b>{t.title}</b>
-              <small>{t.tagline}</small>
-            </span>
-          </button>
-          <button className="game" onClick={() => setUp("wolves")}>
-            <span className="art">
-              <RoleArt role="wolf" bold />
-            </span>
-            <span>
-              <b>{tt.title}</b>
-              <small>{tt.tagline}</small>
-            </span>
-          </button>
+          {link(
+            setupPath("impostor"),
+            "btn game",
+            <>
+              <span className="art">
+                <Mask />
+              </span>
+              <span>
+                <b>{t.title}</b>
+                <small>{t.tagline}</small>
+              </span>
+            </>,
+          )}
+          {link(
+            setupPath("wolves"),
+            "btn game",
+            <>
+              <span className="art">
+                <RoleArt role="wolf" bold />
+              </span>
+              <span>
+                <b>{tt.title}</b>
+                <small>{tt.tagline}</small>
+              </span>
+            </>,
+          )}
         </div>
-        <div className="stack">
-          <button className="ghost" onClick={() => go("join")}>
-            {t.join}
-          </button>
-        </div>
+        <div className="stack">{link(JOIN, "btn ghost", t.join)}</div>
       </>
     );
   }
@@ -351,11 +378,11 @@ export default function Game() {
       : view
         ? t.title
         : t.site
-    : screen === "setup"
+    : place.page === "setup"
       ? kind === "wolves"
         ? tt.title
         : t.title
-      : screen === "join"
+      : place.page === "join"
         ? t.site
         : "";
 

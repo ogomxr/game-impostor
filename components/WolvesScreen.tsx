@@ -30,6 +30,7 @@ import {
 } from "@/lib/wolves";
 import { rulesStrings } from "@/lib/i18n-rules";
 import { Explainer } from "./Explainer";
+import { primeSpeech } from "./speech";
 import { ConfirmEnd, Invite, Moon, Spinner } from "./Parts";
 import { Disguise, RoleArt } from "./RoleArt";
 import { RoleRules } from "./RoleRules";
@@ -158,7 +159,7 @@ function Lobby({ g }: { g: G }) {
   const ready = v.players.filter((p) => p.online).length; // the players a deal would include
   return (
     <>
-      {v.host && <Invite t={t} code={v.code} />}
+      {v.host && <Invite t={t} code={v.code} kind="wolves" />}
       {!g.mayor && <Naming g={g} />}
       {v.players.length > 0 && (
         <>
@@ -866,12 +867,19 @@ function MyRole({ g }: { g: G }) {
   );
 }
 
-// "Watch how to play": the rules as a short animated show, for the roles this game has.
+// "Watch how to play": the rules as a short animated show, for the roles this game has. In the lobby,
+// before the cards: its voice gives nothing away.
 function Watch({ g }: { g: G }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="stack">
-      <button className="ghost watch" onClick={() => setOpen(true)}>
+      <button
+        className="ghost watch"
+        onClick={() => {
+          primeSpeech();
+          setOpen(true);
+        }}
+      >
         {rulesStrings(g.lang).watch}
       </button>
       {open && <Explainer lang={g.lang} mayor={g.v.settings.mayor} roles={gameRoles(g.v)} onClose={() => setOpen(false)} />}

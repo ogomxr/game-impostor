@@ -71,7 +71,7 @@ function Lobby({ t, lang, room, v, banner, leave }: Part) {
         {leave}
       </div>
       {banner}
-      <Invite t={t} code={v.code} />
+      <Invite t={t} code={v.code} kind="impostor" />
       <div className="joined" aria-live="polite">
         <p>
           <span className="count">{v.online}</span> {t.joined(v.online)}
@@ -133,7 +133,7 @@ function Round({ t, lang, room, v, banner, leave }: Part) {
         </button>
         {leave}
       </div>
-      {showInvite && <Invite t={t} code={v.code} />}
+      {showInvite && <Invite t={t} code={v.code} kind="impostor" />}
     </>
   );
 }

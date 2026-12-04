@@ -107,8 +107,9 @@ p {
   color: var(--ink);
 }
 
-/* buttons */
-button {
+/* buttons, and links that look like them (a.btn: links to another page) */
+button,
+:where(a.btn) {
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -121,7 +122,16 @@ button {
   width: 100%;
   transition: transform 0.12s;
 }
-button:active {
+:where(a.btn) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button:active,
+a.btn:active {
   transform: scale(0.97);
 }
 button:disabled {
@@ -133,17 +143,20 @@ button[aria-busy="true"]:disabled {
   opacity: 0.8;
 }
 button:focus-visible,
+a:focus-visible,
 input:focus-visible,
 summary:focus-visible {
   outline: 3px solid var(--on);
   outline-offset: 3px;
 }
-button.ghost {
+button.ghost,
+a.btn.ghost {
   background: transparent;
   color: var(--on);
   border: 2px solid var(--line);
 }
-button.link {
+button.link,
+a.btn.link {
   background: none;
   color: var(--mute);
   width: auto;
@@ -153,7 +166,11 @@ button.link {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-button.link.back {
+a.btn.link {
+  display: inline-flex;
+}
+button.link.back,
+a.btn.link.back {
   margin-left: -8px;
   text-decoration: none;
 }

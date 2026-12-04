@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 import Game from "@/components/Game";
-import { gameAt, gamePath } from "@/lib/address";
+import { isCode } from "@/lib/address";
+import { gameMeta } from "@/lib/meta";
 
-// A game's own address, such as /4209. It is the same page as the start page: Game reads the code
-// from the address. Any other single-word path is not a page.
-export default async function GamePage({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params;
-  if (!gameAt(gamePath(code))) notFound();
+// A game's code alone, such as /4209: typed in, or from an old QR code. Game finds which game it is
+// and shows its full address (lib/address.ts). Any other single word is not a page.
+export const metadata = gameMeta(null);
+
+export default async function CodePage({ params }: { params: Promise<{ code: string }> }) {
+  if (!isCode((await params).code)) notFound();
   return <Game />;
 }

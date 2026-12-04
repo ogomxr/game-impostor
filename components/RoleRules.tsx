@@ -74,7 +74,8 @@ export function RoleRules({ lang, role, name, mayor, roles, onClose }: Props) {
           </div>
         </div>
       </dialog>
-      {watch && <Explainer lang={lang} mayor={mayor} roles={roles} start={watch} onClose={() => setWatch(null)} />}
+      {/* quiet: the room would hear this player's role */}
+      {watch && <Explainer lang={lang} mayor={mayor} roles={roles} start={watch} quiet onClose={() => setWatch(null)} />}
     </>
   );
 }
