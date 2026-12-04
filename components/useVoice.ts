@@ -1,6 +1,6 @@
 "use client";
 
-// The app's voice, for Thieves & Police when the app is the mayor. On the host's device (a phone, or
+// The app's voice, for Wolves when the app is the mayor. On the host's device (a phone, or
 // a TV) it calls each role at night and reads out what happened, after a soft chime, so players with
 // their eyes closed know when to open them. Only that one device speaks: the calls are the same
 // whatever anyone's role, so they give nothing away. A sound from a player's own phone would.

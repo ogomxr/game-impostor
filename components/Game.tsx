@@ -5,11 +5,11 @@ import { usePathname } from "next/navigation";
 import { CATEGORIES } from "@/lib/words";
 import { CATEGORY_COUNT, MODES } from "@/lib/engine";
 import { CODE_LENGTH, normalizeCode, parseSettings, type GameKind, type RoomError, type RoomSettings } from "@/lib/protocol";
-import { DEFAULT_SETTINGS, TALK_SECONDS, parseThievesSettings, type Mayor, type ThievesSettings } from "@/lib/thieves";
+import { DEFAULT_SETTINGS, SPECIALS, TALK_SECONDS, parseWolvesSettings, type Mayor, type WolvesSettings } from "@/lib/wolves";
 import { gameAt, gamePath } from "@/lib/address";
 import { LANGS, categoryName, strings, type Lang } from "@/lib/i18n";
-import { thievesStrings } from "@/lib/i18n-thieves";
-import { Moon } from "./Parts";
+import { wolvesStrings } from "@/lib/i18n-wolves";
+import { RoleArt } from "./RoleArt";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
 import { savedGame, useRoom, wakeServer } from "./useRoom";
@@ -18,13 +18,12 @@ import { useWakeLock } from "./useWakeLock";
 // The start page's screens: the list of games, a game's settings, and joining with a code. A game is
 // on its own address, such as /4209 (lib/address.ts).
 type Screen = "home" | "setup" | "join";
-type Saved = { lang?: string; setup?: Partial<RoomSettings>; thieves?: Partial<ThievesSettings> };
+type Saved = { lang?: string; setup?: Partial<RoomSettings>; wolves?: Partial<WolvesSettings> };
 type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded" | "hostEnded";
 
 const STORAGE_KEY = "impostor-v3";
 const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
 const MAYORS: readonly Mayor[] = ["app", "host"];
-const EXTRA_ROLES = ["police", "doctor", "accomplice"] as const; // the roles a game can leave out
 const ERROR_KEY: Record<RoomError, ErrorKey> = { not_found: "noGame", full: "roomFull", busy: "tryAgain", bad_request: "tryAgain" };
 
 // The pages go between the start page and a game's address with the browser's own history, which
@@ -44,7 +43,7 @@ export default function Game() {
   const [screen, setScreen] = useState<Screen>("home");
   const [kind, setKind] = useState<GameKind>("impostor"); // the game being set up
   const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP); // Impostor's settings
-  const [thieves, setThieves] = useState<ThievesSettings>(DEFAULT_SETTINGS); // Thieves & Police's
+  const [wolves, setWolves] = useState<WolvesSettings>(DEFAULT_SETTINGS); // Wolves'
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
   // At a game's address, or in a game on its way to or from one (just created, or just left with Back).
@@ -64,7 +63,7 @@ export default function Game() {
     setLang(l === "en" || l === "mn" ? l : navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en");
     // Saved by an older version, or edited: anything that isn't valid falls back to the defaults.
     setSetup(parseSettings({ ...DEFAULT_SETUP, ...saved.setup }) ?? DEFAULT_SETUP);
-    setThieves(parseThievesSettings({ ...DEFAULT_SETTINGS, ...saved.thieves }) ?? DEFAULT_SETTINGS);
+    setWolves(parseWolvesSettings({ ...DEFAULT_SETTINGS, ...saved.wolves }) ?? DEFAULT_SETTINGS);
     setRestored(true);
   }, []); // runs once
 
@@ -81,9 +80,9 @@ export default function Game() {
   useEffect(() => {
     if (!restored) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup, thieves }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup, wolves }));
     } catch {}
-  }, [restored, lang, setup, thieves]);
+  }, [restored, lang, setup, wolves]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -124,7 +123,7 @@ export default function Game() {
   if (!restored) return null;
 
   const t = strings(lang);
-  const tt = thievesStrings(lang);
+  const tt = wolvesStrings(lang);
   const catName = (i: number) => categoryName(i, lang, CATEGORIES);
 
   const go = (s: Screen) => {
@@ -150,13 +149,13 @@ export default function Game() {
     </p>
   );
   const updateSetup = (patch: Partial<RoomSettings>) => setSetup((s) => ({ ...s, ...patch }));
-  const updateThieves = (patch: Partial<ThievesSettings>) => setThieves((s) => ({ ...s, ...patch }));
+  const updateWolves = (patch: Partial<WolvesSettings>) => setWolves((s) => ({ ...s, ...patch }));
   const setUp = (game: GameKind) => {
     setKind(game);
     go("setup");
   };
   const create = () => {
-    room.create(kind === "thieves" ? { game: "thieves", settings: thieves } : { game: "impostor", settings: setup }); // its address comes with its code
+    room.create(kind === "wolves" ? { game: "wolves", settings: wolves } : { game: "impostor", settings: setup }); // its address comes with its code
     setError(null);
     window.scrollTo(0, 0);
   };
@@ -189,7 +188,7 @@ export default function Game() {
 
   if (inGame) {
     body = <RoomScreen t={t} lang={lang} room={room} onLeave={leave} />;
-  } else if (screen === "setup" && kind === "thieves") {
+  } else if (screen === "setup" && kind === "wolves") {
     body = (
       <>
         {back}
@@ -197,34 +196,34 @@ export default function Game() {
         <span className="h">{tt.mayor}</span>
         <div className="chips">
           {MAYORS.map((mayor) => (
-            <button key={mayor} aria-pressed={thieves.mayor === mayor} onClick={() => updateThieves({ mayor })}>
+            <button key={mayor} aria-pressed={wolves.mayor === mayor} onClick={() => updateWolves({ mayor })}>
               {tt.mayors[mayor][0]}
             </button>
           ))}
         </div>
-        <p className="small mute">{tt.mayors[thieves.mayor][1]}</p>
-        <span className="h">{tt.thieves}</span>
+        <p className="small mute">{tt.mayors[wolves.mayor][1]}</p>
+        <span className="h">{tt.wolves}</span>
         <div className="chips">
           {[1, 2, 3].map((n) => (
-            <button key={n} aria-pressed={thieves.thieves === n} onClick={() => updateThieves({ thieves: n })}>
+            <button key={n} aria-pressed={wolves.wolves === n} onClick={() => updateWolves({ wolves: n })}>
               {n}
             </button>
           ))}
         </div>
-        {thieves.thieves > 1 && <p className="small mute">{tt.thievesCap}</p>}
+        {wolves.wolves > 1 && <p className="small mute">{tt.wolvesCap}</p>}
         <span className="h">{tt.roles}</span>
         <div className="chips">
-          {EXTRA_ROLES.map((role) => (
-            <button key={role} aria-pressed={thieves[role]} onClick={() => updateThieves({ [role]: !thieves[role] })}>
+          {SPECIALS.map((role) => (
+            <button key={role} aria-pressed={wolves[role]} onClick={() => updateWolves({ [role]: !wolves[role] })}>
               {tt.role[role][0]}
             </button>
           ))}
         </div>
-        {thieves.accomplice && <p className="small mute">{tt.accompliceFrom}</p>}
+        <p className="small mute">{tt.rolesNote}</p>
         <span className="h">{tt.talk}</span>
         <div className="chips">
           {TALK_SECONDS.map((talk) => (
-            <button key={talk} aria-pressed={thieves.talk === talk} onClick={() => updateThieves({ talk })}>
+            <button key={talk} aria-pressed={wolves.talk === talk} onClick={() => updateWolves({ talk })}>
               {tt.minutes(talk / 60)}
             </button>
           ))}
@@ -309,9 +308,9 @@ export default function Game() {
               <small>{t.tagline}</small>
             </span>
           </button>
-          <button className="game" onClick={() => setUp("thieves")}>
+          <button className="game" onClick={() => setUp("wolves")}>
             <span className="art">
-              <Moon />
+              <RoleArt role="wolf" bold />
             </span>
             <span>
               <b>{tt.title}</b>
@@ -331,13 +330,13 @@ export default function Game() {
   // The header names the game on screen, or the site.
   const view = room.view;
   const brand = inGame
-    ? view?.game === "thieves"
+    ? view?.game === "wolves"
       ? tt.title
       : view
         ? t.title
         : t.site
     : screen === "setup"
-      ? kind === "thieves"
+      ? kind === "wolves"
         ? tt.title
         : t.title
       : screen === "join"

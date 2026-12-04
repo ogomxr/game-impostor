@@ -72,7 +72,7 @@ export function Invite({ t, code }: { t: Strings; code: string }) {
   );
 }
 
-// Thieves & Police's mark: a crescent moon.
+// The night's mark: a crescent moon.
 export function Moon({ className }: { className?: string }) {
   const id = useId();
   return (

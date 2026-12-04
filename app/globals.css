@@ -1,4 +1,4 @@
-/* Ketchup-red game table, cream cards, ink black, mustard buttons. Thieves & Police's night is navy. */
+/* Ketchup-red game table, cream cards, ink black, mustard buttons. Wolves' night is navy. */
 :root {
   color-scheme: light dark;
   --bg: #cf3a2b;
@@ -592,9 +592,9 @@ ol li {
   margin: 6px 0;
 }
 
-/* ---- Thieves & Police */
+/* ---- Wolves */
 
-/* the city sleeps: every phone goes dark */
+/* the village sleeps: every phone goes dark */
 body.night {
   --bg: #141627;
   --bg2: #1f2238;
@@ -780,6 +780,54 @@ button.link.icon {
   font-size: 13px;
   line-height: 1.35;
 }
+/* Wolves' cards all look alike from a step away. The role's name sits among paler letters of no
+   meaning, always as many (RoleArt.tsx), sized so the longest row fits; a faint drawing of the role
+   is behind it. */
+.disguise {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+  margin: 10px 0 2px;
+  font-size: min(26px, calc((min(300px, 78vw, 36dvh) - 48px) / var(--n) / 0.8));
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+}
+.disguise span:not(.w) {
+  opacity: 0.42;
+}
+.roleArt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64%;
+  transform: translate(-50%, -50%);
+  opacity: 0.09;
+  pointer-events: none;
+}
+.front > :not(.roleArt),
+.strip > :not(.roleArt) {
+  position: relative;
+}
+.strip {
+  position: relative;
+  overflow: hidden;
+  justify-items: center;
+}
+.strip .roleArt {
+  width: 96px;
+}
+.strip small {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.strip .disguise {
+  margin: 0;
+  font-size: min(20px, calc((100vw - 80px) / var(--n) / 0.8));
+}
+.potions {
+  display: block;
+}
 .sleep {
   margin-top: 8vh;
   text-align: center;
@@ -795,7 +843,7 @@ button.link.icon {
   font-size: 22px;
   font-weight: 850;
 }
-.check.thief {
+.check.wolf {
   color: var(--btn);
 }
 /* the big call on a shared screen, such as a TV */

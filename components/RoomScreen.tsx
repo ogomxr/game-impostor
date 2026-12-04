@@ -3,7 +3,7 @@
 // The game itself: connecting, then the lobby, then the rounds. Rendered only in the browser (Game
 // shows nothing until it has restored the saved settings), so window can be read directly.
 // The host runs the game: it deals every round, and ending the game sends every phone to the start.
-// A Thieves & Police game has its own screens (ThievesScreen).
+// A Wolves game has its own screens (WolvesScreen).
 
 import { useEffect, useState, type ReactNode } from "react";
 import { CATEGORIES } from "@/lib/words";
@@ -12,7 +12,7 @@ import type { RoomView } from "@/lib/protocol";
 import { categoryName, wordText, type Lang, type Strings } from "@/lib/i18n";
 import { ConfirmEnd, Invite, Loader, Spinner } from "./Parts";
 import { Mask, SecretCard } from "./SecretCard";
-import { ThievesScreen } from "./ThievesScreen";
+import { WolvesScreen } from "./WolvesScreen";
 import type { useRoom } from "./useRoom";
 
 type Room = ReturnType<typeof useRoom>;
@@ -37,7 +37,7 @@ export function RoomScreen({ t, lang, room, onLeave }: Props) {
       </>
     );
   }
-  if (v.game === "thieves") return <ThievesScreen t={t} lang={lang} room={room} v={v} trouble={trouble} onLeave={onLeave} />;
+  if (v.game === "wolves") return <WolvesScreen t={t} lang={lang} room={room} v={v} trouble={trouble} onLeave={onLeave} />;
 
   // Leaving takes this phone out of the game. The host leaving ends it for everyone, so it asks first.
   const leave = (

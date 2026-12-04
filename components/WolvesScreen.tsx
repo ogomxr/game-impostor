@@ -1,17 +1,18 @@
 "use client";
 
-// Thieves & Police: the game's screens. The rules are in lib/thieves.ts; the game itself runs on the
-// game server (server/thieves.ts), which sends each phone only what it may know. Who sees what:
+// Wolves: the game's screens. The rules are in lib/wolves.ts; the game itself runs on the game server
+// (server/wolves.ts), which sends each phone only what it may know. Who sees what:
 //   players     their card, their turn at night, then the talk, the nominations and the vote
 //   the mayor   when the host is the mayor (settings.mayor "host"): the host doesn't play, sees every
 //               role, reads out the calls and moves the game on
 //   the host    when the app is the mayor: plays too after entering a name, or else is a shared screen,
 //               such as a TV. Either way its device speaks the calls (useVoice).
-// Rendered only in the browser, so window and storage can be read directly.
+// Every role's card looks the same from a step away (RoleArt.tsx). Rendered only in the browser, so
+// window and storage can be read directly.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Lang, Strings } from "@/lib/i18n";
-import { thievesStrings, type ThievesStrings } from "@/lib/i18n-thieves";
+import { wolvesStrings, type WolvesStrings } from "@/lib/i18n-wolves";
 import {
   MIN_PLAYERS,
   NAME_MAX,
@@ -22,23 +23,26 @@ import {
   type Cast,
   type Check,
   type Player,
+  type Role,
   type Step,
-  type ThievesView,
-} from "@/lib/thieves";
+  type WolvesView,
+} from "@/lib/wolves";
 import { ConfirmEnd, Invite, Moon, Spinner } from "./Parts";
+import { Disguise, RoleArt } from "./RoleArt";
 import { SecretCard } from "./SecretCard";
 import type { useRoom } from "./useRoom";
 import { useVoice } from "./useVoice";
 
 type Room = ReturnType<typeof useRoom>;
-type Props = { t: Strings; lang: Lang; room: Room; v: ThievesView; trouble: string | null; onLeave: () => void };
+type Props = { t: Strings; lang: Lang; room: Room; v: WolvesView; trouble: string | null; onLeave: () => void };
 
 // What every part of the screen needs.
 type G = {
   t: Strings;
-  tt: ThievesStrings;
+  tt: WolvesStrings;
+  lang: Lang;
   room: Room;
-  v: ThievesView;
+  v: WolvesView;
   app: boolean; // the app is the mayor
   mayor: boolean; // this device is the mayor: the host, when the app isn't
   screen: boolean; // a shared screen, such as a TV: the host's device without a name, when the app is the mayor
@@ -49,16 +53,17 @@ type G = {
 };
 
 const NAME_KEY = "ominigames-name"; // localStorage: the name last entered, for the next game
-const SCREEN_KEY = "thieves-screen"; // sessionStorage: the host chose to use this device as a shared screen
+const SCREEN_KEY = "wolves-screen"; // sessionStorage: the host chose to use this device as a shared screen
 
-export function ThievesScreen({ t, lang, room, v, trouble, onLeave }: Props) {
-  const tt = thievesStrings(lang);
+export function WolvesScreen({ t, lang, room, v, trouble, onLeave }: Props) {
+  const tt = wolvesStrings(lang);
   const [ending, setEnding] = useState(false); // the host is being asked whether to end the game
   const app = v.settings.mayor === "app";
   const voice = useVoice(lang, v.host && app);
   const g: G = {
     t,
     tt,
+    lang,
     room,
     v,
     app,
@@ -98,6 +103,7 @@ export function ThievesScreen({ t, lang, room, v, trouble, onLeave }: Props) {
   if (v.stage === "lobby") body = <Lobby g={g} />;
   else if (v.stage === "cards") body = <Cards g={g} />;
   else if (v.stage === "night") body = <Night g={g} />;
+  else if (v.stage === "hunter") body = <HunterShot g={g} />;
   else if (v.stage === "talk") body = <Talk g={g} />;
   else if (v.stage === "nominate" || v.stage === "vote") body = <Ballot g={g} />;
   else if (v.stage === "verdict") body = <Verdict g={g} />;
@@ -212,14 +218,15 @@ function Cards({ g }: { g: G }) {
   );
 }
 
-// The city sleeps. Whoever's turn it is chooses on their phone; everyone else sees the moon.
+// The village sleeps. Whoever's turn it is chooses on their phone; everyone else sees the moon.
 function Night({ g }: { g: G }) {
   const { v } = g;
   if (g.mayor) return <MayorNight g={g} />;
   const step = v.step;
   const myTurn = !!step && step !== "sleep" && !!g.me?.alive && TURN_ROLE[step] === v.role;
+  if (myTurn && step === "witch" && v.witch && v.act) return <WitchTurn g={g} />;
   if (myTurn && v.act) return <NightAction g={g} />;
-  if (myTurn && step === "accomplice") return <AccompliceLook g={g} />;
+  if (myTurn && step === "traitor") return <TraitorLook g={g} />;
   return <Sleeping g={g} />;
 }
 
@@ -241,20 +248,26 @@ function Sleeping({ g }: { g: G }) {
   );
 }
 
-// The thieves choose whom to kill, the police whom to check, the doctor whom to heal.
+// The wolves choose whom to kill, the seer whom to check, the doctor whom to protect.
 function NightAction({ g }: { g: G }) {
   const { tt, v, room } = g;
   const act = v.act!;
-  const [checking, setChecking] = useState<number | null>(null); // the police's choice until confirmed: a check can't be taken back
-  const picks = v.picks ?? []; // the thieves' choices so far
+  const [checking, setChecking] = useState<number | null>(null); // the seer's choice until confirmed: a check can't be taken back
+  const picks = v.picks ?? []; // the wolves' choices so far
   const agreed = picks.length > 1 && picks[0].pick !== null && picks.every((x) => x.pick === picks[0].pick) ? picks[0].pick : null;
-  // The doctor also sees last night's patient, who can't be healed two nights running.
+  const others = act.kind === "kill" ? mates(g) : [];
+  // The doctor also sees last night's patient, who can't be protected two nights running.
   const rows = dealt(v).filter((p) => p.alive && (act.options.includes(p.seat) || (act.kind === "heal" && p.seat === v.healed)));
   const result = act.done ? v.checks?.at(-1) : undefined;
   return (
     <>
       <h2>{tt.awake[v.step ?? "sleep"]}</h2>
       <p className="mute">{tt.choose[act.kind]}</p>
+      {others.length > 0 && (
+        <p className="small">
+          {tt.otherWolves} <b>{others.join(", ")}</b>
+        </p>
+      )}
       {picks.length > 1 && <p className="small">{agreed !== null ? tt.agreed(g.name(agreed)) : tt.agree}</p>}
       {result ? (
         <CheckLine g={g} check={result} />
@@ -262,7 +275,7 @@ function NightAction({ g }: { g: G }) {
         <div className="choices">
           {rows.map((p) => {
             const open = act.options.includes(p.seat);
-            const others = picks.filter((x) => x.pick === p.seat && x.seat !== v.you).map((x) => g.name(x.seat));
+            const wolves = picks.filter((x) => x.pick === p.seat && x.seat !== v.you).map((x) => g.name(x.seat));
             const on = act.kind === "check" ? checking === p.seat : act.pick === p.seat;
             return (
               <button
@@ -276,7 +289,7 @@ function NightAction({ g }: { g: G }) {
                   {p.seat === v.you && <span className="mute"> ({tt.you})</span>}
                 </span>
                 {!open && <small>{tt.healedLast}</small>}
-                {others.length > 0 && <small>{others.join(", ")}</small>}
+                {wolves.length > 0 && <small>{wolves.join(", ")}</small>}
               </button>
             );
           })}
@@ -293,14 +306,67 @@ function NightAction({ g }: { g: G }) {
   );
 }
 
-// The accomplice wakes only to see who the thieves are.
-function AccompliceLook({ g }: { g: G }) {
+// The witch learns whom the wolves chose. She can save them with one potion and poison someone with
+// the other, and change her mind until she taps Done.
+function WitchTurn({ g }: { g: G }) {
+  const { tt, v, room } = g;
+  const w = v.witch!;
+  const act = v.act!;
+  if (w.done)
+    return (
+      <>
+        <h2>{tt.awake.witch}</h2>
+        <p className="news">{tt.witchWait}</p>
+      </>
+    );
+  const you = (seat: number) => (seat === v.you ? ` (${tt.you})` : "");
+  return (
+    <>
+      <h2>{tt.awake.witch}</h2>
+      <p className="news">{w.target === null ? tt.wolvesChoseNobody : tt.wolvesChose(g.name(w.target) + you(w.target))}</p>
+      {w.target !== null && w.canSave && (
+        <div className="choices">
+          <button aria-pressed={w.save} disabled={!room.connected} onClick={() => room.pick(v.id, w.save ? null : w.target, "save")}>
+            <span>{tt.saveBtn(g.name(w.target))}</span>
+          </button>
+        </div>
+      )}
+      {!w.canSave && <p className="small mute">{tt.saveUsed}</p>}
+      {w.canPoison ? (
+        <>
+          <p className="mute">{tt.choose.poison}</p>
+          <div className="choices">
+            {act.options.map((seat) => (
+              <button
+                key={seat}
+                aria-pressed={w.poison === seat}
+                disabled={!room.connected}
+                onClick={() => room.pick(v.id, w.poison === seat ? null : seat, "poison")}
+              >
+                <span>{g.name(seat)}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="small mute">{tt.poisonUsed}</p>
+      )}
+      <button disabled={!room.connected} onClick={() => room.pick(v.id, null, "done")}>
+        {tt.witchDone}
+      </button>
+      <Clock g={g} />
+    </>
+  );
+}
+
+// The traitor wakes only to see who the wolves are.
+function TraitorLook({ g }: { g: G }) {
   const { tt, v } = g;
   return (
     <>
-      <h2>{tt.awake.accomplice}</h2>
-      <p>{tt.seeThieves}</p>
-      <Roster g={g} players={dealt(v).filter((p) => p.role === "thief")} />
+      <h2>{tt.awake.traitor}</h2>
+      <p>{tt.seeWolves}</p>
+      <Roster g={g} players={dealt(v).filter((p) => p.role === "wolf")} />
       <Clock g={g} />
     </>
   );
@@ -312,10 +378,11 @@ function MayorNight({ g }: { g: G }) {
   const step = v.step ?? "sleep";
   const tonight = v.checks?.find((c) => c.day === v.day);
   const last = v.cast ? nightSteps(v.cast).at(-1) === step : false;
+  const w = v.witch;
   return (
     <>
       <Say g={g} />
-      {step === "thieves" && (
+      {step === "wolves" && (
         <ul className="roster">
           {(v.picks ?? []).map((x) => (
             <li key={x.seat}>
@@ -325,17 +392,82 @@ function MayorNight({ g }: { g: G }) {
           ))}
         </ul>
       )}
-      {step === "police" && tonight && <CheckLine g={g} check={tonight} />}
+      {step === "seer" && tonight && <CheckLine g={g} check={tonight} />}
       {step === "doctor" && (
         <p className="center">
           {tt.heals} <b>{v.heal == null ? tt.noPick : g.name(v.heal)}</b>
         </p>
       )}
+      {step === "witch" && w && (
+        <>
+          <p className="center">{w.target === null ? tt.wolvesChoseNobody : tt.wolvesChose(g.name(w.target))}</p>
+          <p className="center">
+            <b>
+              {[w.save && w.target !== null && tt.witchSaves(g.name(w.target)), w.poison !== null && tt.witchPoisons(g.name(w.poison))]
+                .filter(Boolean)
+                .join(" · ") || tt.witchNothing}
+            </b>
+          </p>
+        </>
+      )}
+      {step === "witch" && <Potions g={g} />}
       <div className="stack">
         <HostButton g={g} label={last ? tt.wakeCity : tt.next} />
       </div>
       <h3>{tt.players}</h3>
       <Roster g={g} players={dealt(v)} roles />
+    </>
+  );
+}
+
+// A hunter has died: by night (this is the morning) or by vote. He chooses on his phone whom to take
+// with him, and everyone sees whom he shot.
+function HunterShot({ g }: { g: G }) {
+  const { tt, v, room } = g;
+  const h = v.hunter!;
+  const fromNight = (v.died ?? []).includes(h.seat);
+  const aiming = h.shot === undefined;
+  const act = v.act?.kind === "shoot" ? v.act : null;
+  return (
+    <>
+      {g.mayor && <Say g={g} />}
+      {fromNight && <p className="news">{tt.died(names(g, v.died))}</p>}
+      <p className="center">
+        <b>{tt.wasHunter(g.name(h.seat))}</b>
+      </p>
+      {aiming && act ? (
+        <>
+          <h2>{tt.choose.shoot}</h2>
+          <div className="choices">
+            {act.options.map((seat) => (
+              <button key={seat} disabled={!room.connected} onClick={() => room.pick(v.id, seat)}>
+                <span>{g.name(seat)}</span>
+              </button>
+            ))}
+            <button className="pass" disabled={!room.connected} onClick={() => room.pick(v.id, null)}>
+              <span>{tt.noOne}</span>
+            </button>
+          </div>
+        </>
+      ) : aiming ? (
+        <p className="center mute">{tt.hunterAims}</p>
+      ) : (
+        <p className="news">{shotText(g)}</p>
+      )}
+      {!aiming && g.app && !fromNight && <p className="center mute small">{tt.nightIn}</p>}
+      <Clock g={g} />
+      {v.host && !aiming && (
+        <div className="stack">
+          <HostButton g={g} label={fromNight ? tt.next : tt.startNight} />
+        </div>
+      )}
+      {!act && <You g={g} />}
+      {g.mayor && (
+        <>
+          <h3>{tt.players}</h3>
+          <Roster g={g} players={dealt(v)} roles />
+        </>
+      )}
     </>
   );
 }
@@ -347,8 +479,13 @@ function Talk({ g }: { g: G }) {
   return (
     <>
       {g.mayor && <Say g={g} />}
-      <p className="news">{v.died != null ? tt.killed(g.name(v.died)) : tt.nobodyDied}</p>
-      {v.saved != null && <p className="small mute center">{tt.saved(g.name(v.saved))}</p>}
+      <p className="news">{tt.died(names(g, v.died))}</p>
+      {v.hunter && (
+        <p className="center">
+          {tt.wasHunter(g.name(v.hunter.seat))} {shotText(g)}
+        </p>
+      )}
+      {(v.saved ?? []).length > 0 && <p className="small mute center">{tt.saved(names(g, v.saved))}</p>}
       <Clock g={g} big />
       <p className="center mute">{tt.talkTip}</p>
       {v.host && (
@@ -394,14 +531,21 @@ function Ballot({ g }: { g: G }) {
   );
 }
 
-// The vote's result. Then night falls: by itself after a few seconds (the app), or when the host says so.
+// The vote's result. Then night falls, or a hunter who was voted out shoots: by itself after a few
+// seconds (the app), or when the host says so.
 function Verdict({ g }: { g: G }) {
   const { tt, v } = g;
   const votes = v.votes ?? [];
+  const hunter = v.hunter && v.hunter.shot === undefined ? v.hunter : null; // he shoots next
   return (
     <>
       {g.mayor && <Say g={g} />}
       <p className="news">{outcomeText(g)}</p>
+      {hunter && (
+        <p className="center">
+          <b>{tt.wasHunter(g.name(hunter.seat))}</b> {tt.hunterNext}
+        </p>
+      )}
       {votes.length > 0 && (
         <div className="choices">
           {votes.map((x) => (
@@ -411,13 +555,13 @@ function Verdict({ g }: { g: G }) {
       )}
       {g.app && (
         <>
-          <p className="center mute small">{tt.nightIn}</p>
+          <p className="center mute small">{hunter ? tt.hunterIn : tt.nightIn}</p>
           <Clock g={g} />
         </>
       )}
       {v.host && (
         <div className="stack">
-          <HostButton g={g} label={tt.startNight} />
+          <HostButton g={g} label={hunter ? tt.next : tt.startNight} />
         </div>
       )}
       <You g={g} />
@@ -431,8 +575,9 @@ function End({ g }: { g: G }) {
     <>
       {g.mayor && <Say g={g} />}
       <h2 className="win">{winnerText(g)}</h2>
-      {v.died != null && <p className="center">{tt.killed(g.name(v.died))}</p>}
+      {(v.died ?? []).length > 0 && <p className="center">{tt.died(names(g, v.died))}</p>}
       {v.out != null && <p className="center">{tt.isOut(g.name(v.out))}</p>}
+      {v.hunter && <p className="center">{shotText(g)}</p>}
       <h3>{tt.whoWasWho}</h3>
       <Roster g={g} players={dealt(v)} roles />
       <div className="stack">{v.host ? <HostButton g={g} label={tt.newGame} /> : <WaitHost g={g} text={tt.waitNew} />}</div>
@@ -560,7 +705,7 @@ function NameForm({ g, initial, onDone, onCancel }: { g: G; initial?: string; on
 }
 
 // Everyone in the game, by seat. Roles only where everyone may see them: the mayor's screen, and the
-// end. A thief's fellow thieves are behind a tap (RoleStrip), out of sight of the neighbours.
+// end. A wolf's fellow wolves are behind a tap (RoleStrip), out of sight of the neighbours.
 function Roster({ g, players, roles = false }: { g: G; players: Player[]; roles?: boolean }) {
   const { tt, v } = g;
   if (!players.length) return null;
@@ -587,7 +732,7 @@ function Roster({ g, players, roles = false }: { g: G; players: Player[]; roles?
   );
 }
 
-// The roles a game has, such as "Thief · Police · Doctor · Citizen ×3".
+// The roles a game has, such as "Wolf · Seer · Witch · Villager ×3".
 function CastLine({ g, cast, players }: { g: G; cast: Cast; players?: number }) {
   const parts = ROLES.filter((r) => cast[r] > 0).map((r) => (cast[r] > 1 ? `${g.tt.role[r][0]} ×${cast[r]}` : g.tt.role[r][0]));
   return (
@@ -627,23 +772,27 @@ function Choice({ g, seat, label, voters }: { g: G; seat: number | null; label: 
   );
 }
 
-// The thieves this player knows: the other thieves for a thief, all of them for the accomplice.
-const mates = (g: G) => dealt(g.v).filter((p) => p.role === "thief" && p.seat !== g.v.you).map((p) => p.name);
+// The wolves this player knows: the other wolves for a wolf, all of them for the traitor.
+const mates = (g: G) => dealt(g.v).filter((p) => p.role === "wolf" && p.seat !== g.v.you).map((p) => p.name);
 
+// A role's name, hidden among letters of no meaning: as many as the longest name has, and a few more.
+function RoleName({ g, role }: { g: G; role: Role }) {
+  const { tt, v } = g;
+  const length = Math.max(...ROLES.map((r) => [...tt.role[r][0]].length)) + 3;
+  return <Disguise word={tt.role[role][0]} length={length} seed={`${v.code}:${v.you}:${role}`} lang={g.lang} />;
+}
+
+// Every card looks the same from a step away: the same colours, a name as long as any other and a
+// faint drawing of the role. Its owner, close up, reads it easily.
 function RoleCard({ g }: { g: G }) {
   const { tt, v } = g;
   const role = v.role!;
-  const known = mates(g);
   return (
-    <SecretCard backLabel={tt.tapToSee} impostor={role === "thief" || role === "accomplice"}>
+    <SecretCard backLabel={tt.tapToSee} impostor={false}>
+      <RoleArt role={role} className="roleArt" />
       <small>{tt.youAre}</small>
-      <span className="big">{tt.role[role][0]}</span>
+      <RoleName g={g} role={role} />
       <span className="tip fine">{tt.role[role][1]}</span>
-      {known.length > 0 && (
-        <span className="tip fine">
-          <b>{role === "thief" ? tt.otherThieves : tt.theThieves}</b> {known.join(", ")}
-        </span>
-      )}
     </SecretCard>
   );
 }
@@ -654,17 +803,17 @@ function RoleStrip({ g }: { g: G }) {
   const [open, setOpen] = useState(false);
   const role = v.role;
   if (!role) return null;
-  const known = role === "thief" || role === "accomplice" ? mates(g) : [];
+  const known = role === "wolf" || role === "traitor" ? mates(g) : [];
   return (
     <button className={"strip" + (open ? " on" : "")} aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? (
         <>
-          <b>
-            {tt.youAre}: {tt.role[role][0]}
-          </b>
+          <RoleArt role={role} className="roleArt" />
+          <small>{tt.youAre}</small>
+          <RoleName g={g} role={role} />
           {known.length > 0 && (
             <span>
-              {role === "thief" ? tt.otherThieves : tt.theThieves} {known.join(", ")}
+              {role === "wolf" ? tt.otherWolves : tt.theWolves} {known.join(", ")}
             </span>
           )}
           {(v.checks ?? []).map((c) => (
@@ -672,6 +821,7 @@ function RoleStrip({ g }: { g: G }) {
               {tt.night(c.day)}: {checkText(g, c)}
             </span>
           ))}
+          {role === "witch" && <Potions g={g} />}
         </>
       ) : (
         tt.tapForRole
@@ -680,11 +830,23 @@ function RoleStrip({ g }: { g: G }) {
   );
 }
 
-function CheckLine({ g, check }: { g: G; check: Check }) {
-  return <p className={"check" + (check.thief ? " thief" : "")}>{checkText(g, check)}</p>;
+// The witch's potions still full, for the witch and the mayor.
+function Potions({ g }: { g: G }) {
+  const { tt, v } = g;
+  if (!v.potions) return null;
+  const left = (["save", "poison"] as const).filter((p) => v.potions![p]).map((p) => tt.potion[p]);
+  return (
+    <span className="small mute center potions">
+      {tt.potionsLeft} {left.join(", ") || tt.noPotions}
+    </span>
+  );
 }
 
-// The police's earlier checks.
+function CheckLine({ g, check }: { g: G; check: Check }) {
+  return <p className={"check" + (check.wolf ? " wolf" : "")}>{checkText(g, check)}</p>;
+}
+
+// The seer's earlier checks.
 function Checks({ g, before }: { g: G; before: number }) {
   const list = (g.v.checks ?? []).filter((c) => c.day < before);
   if (!list.length) return null;
@@ -756,7 +918,7 @@ function Clock({ g, big = false }: { g: G; big?: boolean }) {
 }
 
 // Counts down from the time left that the view had when it arrived. Every view brings it afresh.
-function useSeconds(v: ThievesView): number | null {
+function useSeconds(v: WolvesView): number | null {
   const [clock, setClock] = useState(() => ({ v, end: endOf(v) }));
   const [, tick] = useState(0);
   if (clock.v !== v) setClock({ v, end: endOf(v) });
@@ -769,7 +931,7 @@ function useSeconds(v: ThievesView): number | null {
   return end === null ? null : Math.max(0, Math.ceil((end - Date.now()) / 1000));
 }
 
-const endOf = (v: ThievesView) => (v.left === null ? null : Date.now() + v.left);
+const endOf = (v: WolvesView) => (v.left === null ? null : Date.now() + v.left);
 
 function Speaker({ on }: { on: boolean }) {
   return (
@@ -793,8 +955,9 @@ function spoken(g: G): string {
   const { tt, v } = g;
   const steps = v.cast ? nightSteps(v.cast) : [];
   const sleep = (step: Step | undefined) => (step && step !== "sleep" ? tt.say.sleepTurn[step] : "");
-  const line = (...parts: (string | false)[]) => parts.filter(Boolean).join(" ");
-  const morning = () => line(sleep(steps.at(-1)), tt.say.city, v.died != null ? tt.killed(g.name(v.died)) : tt.nobodyDied);
+  const line = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
+  const morning = () => line(sleep(steps.at(-1)), tt.say.city, tt.died(names(g, v.died)));
+  const h = v.hunter;
   switch (v.stage) {
     case "cards":
       return tt.say.cards;
@@ -803,16 +966,24 @@ function spoken(g: G): string {
       if (step === "sleep") return tt.say.sleep;
       return line(sleep(steps[steps.indexOf(step) - 1]), tt.say.wake[step]);
     }
+    case "hunter": {
+      if (!h) return "";
+      if (h.shot !== undefined) return shotText(g);
+      // Died at night: this is the morning. Voted out: the verdict has already said who he was.
+      return (v.died ?? []).includes(h.seat) ? line(morning(), tt.wasHunter(g.name(h.seat)), tt.say.hunter) : tt.say.hunter;
+    }
     case "talk":
-      return morning();
+      return h ? tt.say.talk : morning(); // after a hunter's shot, the morning's news has been said
     case "nominate":
       return tt.say.nominate;
     case "vote":
       return tt.say.vote;
     case "verdict":
-      return outcomeText(g);
+      return line(outcomeText(g), h && h.shot === undefined && `${tt.wasHunter(g.name(h.seat))} ${tt.hunterNext}`);
     case "end":
-      return line(v.died != null && morning(), v.out != null && tt.isOut(g.name(v.out)), winnerText(g));
+      // A hunter's last shot ended it: what came before has been said.
+      if (h) return line(shotText(g), winnerText(g));
+      return line((v.died ?? []).length > 0 && morning(), v.out != null && tt.isOut(g.name(v.out)), winnerText(g));
     default:
       return "";
   }
@@ -826,12 +997,21 @@ function outcomeText(g: G): string {
   return tt.noneOut;
 }
 
-const winnerText = ({ tt, v }: G) => (v.winner === "thieves" ? tt.thievesWin : v.winner === "city" ? tt.cityWins : tt.over);
+const winnerText = ({ tt, v }: G) => (v.winner === "wolves" ? tt.wolvesWin : v.winner === "village" ? tt.villageWins : tt.over);
 
-const checkText = (g: G, c: Check) => (c.thief ? g.tt.isThief(g.name(c.seat)) : g.tt.notThief(g.name(c.seat)));
+const checkText = (g: G, c: Check) => (c.wolf ? g.tt.isWolf(g.name(c.seat)) : g.tt.notWolf(g.name(c.seat)));
+
+// Whom a dead hunter shot, once he has.
+function shotText(g: G): string {
+  const shot = g.v.hunter?.shot;
+  if (shot === undefined) return "";
+  return shot === null ? g.tt.hunterMissed : g.tt.hunterShot(g.name(shot));
+}
+
+const names = (g: G, seats: number[] | undefined) => (seats ?? []).map((s) => g.name(s));
 
 // This game's players (not those who joined after it started).
-const dealt = (v: ThievesView) => v.players.filter((p) => p.playing);
+const dealt = (v: WolvesView) => v.players.filter((p) => p.playing);
 
 function stored(key: string): string {
   try {

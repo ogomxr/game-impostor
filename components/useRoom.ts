@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
 import { GAMES, type ClientToServer, type Result, type RoomError, type RoomSettings, type RoomView, type ServerToClient } from "@/lib/protocol";
-import type { ThievesSettings, ThievesView } from "@/lib/thieves";
+import type { WitchMove, WolvesSettings, WolvesView } from "@/lib/wolves";
 
 type RoomSocket = Socket<ServerToClient, ClientToServer>;
 // What failed. "rejoin" is going back into a game this tab was in (after a reload or a dropped
@@ -20,7 +20,7 @@ export type RoomFailure = { error: RoomError; during: "create" | "join" | "rejoi
 //   down      it is still failing after that (or the pages' own server failed)
 export type Trouble = "offline" | "starting" | "down";
 // A new game: which one, and its settings.
-export type NewGame = { game: "impostor"; settings: RoomSettings } | { game: "thieves"; settings: ThievesSettings };
+export type NewGame = { game: "impostor"; settings: RoomSettings } | { game: "wolves"; settings: WolvesSettings };
 const STARTUP_MS = 90_000;
 const LEAVE_MS = 60_000; // how long a phone that left keeps trying to tell the server
 
@@ -64,7 +64,7 @@ export function useRoom() {
   const codeRef = useRef<string | null>(null);
   const [code, setCode] = useState<string | null>(null); // the game this tab is in, or is joining
   const [creating, setCreating] = useState(false); // a new game is asked for, and its code isn't here yet
-  const [view, setView] = useState<RoomView | ThievesView | null>(null);
+  const [view, setView] = useState<RoomView | WolvesView | null>(null);
   const [connected, setConnected] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null); // set when the last connection attempt failed
   const [failure, setFailure] = useState<RoomFailure | null>(null);
@@ -118,7 +118,7 @@ export function useRoom() {
     // and then it is asked again. Sending it again on every connect instead could create two games.
     const sendCreate = (s: RoomSocket, game: NewGame) => {
       const player = playerId();
-      const message = game.game === "thieves" ? { player, settings: game.settings, game: game.game } : { player, settings: game.settings };
+      const message = game.game === "wolves" ? { player, settings: game.settings, game: game.game } : { player, settings: game.settings };
       s.timeout(60_000).emit("create", message, (err, r) => {
         if (asked !== game) return; // left, or asked for another game, meanwhile
         if (err) return void (s.active && sendCreate(s, game));
@@ -160,7 +160,7 @@ export function useRoom() {
       });
       s.on("room", (v) => {
         if (!current() || v.code !== codeRef.current) return;
-        if (v.game !== "thieves") round = v.round;
+        if (v.game !== "wolves") round = v.round;
         setView(v);
       });
       // The host ended the game: this phone is out of it, with nothing to tell the server.
@@ -235,15 +235,15 @@ export function useRoom() {
       // Impostor, host only: deal the next round. With the round on screen, so a second tap that lands
       // after the deal doesn't skip a round.
       deal: () => send((s) => s.emit("deal", round)),
-      // Thieves & Police: this phone's name (null: not playing on it). Resolves with the server's answer.
+      // Wolves: this phone's name (null: not playing on it). Resolves with the server's answer.
       setName: (name: string | null) =>
         new Promise<Result<{ name: string | null }>>((resolve) => {
           const s = socketRef.current;
           if (!s?.connected || !codeRef.current) return resolve({ ok: false, error: "busy" });
           s.timeout(10_000).emit("name", { name }, (err, r) => resolve(err ? { ok: false, error: "busy" } : r));
         }),
-      // Thieves & Police: a choice in the stage on screen (`id`), and the host's Next.
-      pick: (id: number, seat: number | null) => send((s) => s.emit("pick", { id, seat })),
+      // Wolves: a choice in the stage on screen (`id`), and the host's Next. `witch`: the witch's move.
+      pick: (id: number, seat: number | null, witch?: WitchMove) => send((s) => s.emit("pick", witch ? { id, seat, witch } : { id, seat })),
       next: (id: number) => send((s) => s.emit("next", id)),
     };
   }, []);

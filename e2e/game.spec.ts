@@ -31,7 +31,7 @@ const test = base.extend<{ phones: Phones }>({
 // The start page: Ominigames' list of games, each a button that opens its settings.
 const home = (page: Page) => page.getByRole("heading", { level: 1, name: "Ominigames" });
 const impostor = (page: Page) => page.getByRole("button", { name: /^Impostor/ });
-const thieves = (page: Page) => page.getByRole("button", { name: /^Thieves & Police/ });
+const wolves = (page: Page) => page.getByRole("button", { name: /^Wolves/ });
 
 async function createGame(host: Page) {
   await impostor(host).click();
@@ -254,9 +254,9 @@ test("languages: only English and Mongolian, and the choice is remembered", asyn
   const langs = page.getByRole("group", { name: "Language" }).getByRole("button");
   await expect(langs).toHaveText(["EN", "МН"]);
   await langs.nth(1).click();
-  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Хулгайч цагдаа"]);
+  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Чоно"]);
   await page.reload();
-  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Хулгайч цагдаа"]);
+  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Чоно"]);
   expect(p.errors).toEqual([]);
 });
 
@@ -306,16 +306,16 @@ test("says so when the game server can't be reached", async ({ phones: p }) => {
 test("the start page lists the games, and each remembers its settings", async ({ phones: p }) => {
   const page = await p.open();
   await expect(home(page)).toBeVisible();
-  await expect(page.locator(".game b")).toHaveText(["Impostor", "Thieves & Police"]);
-  await thieves(page).click();
-  await expect(page.locator(".brand")).toHaveText("Thieves & Police");
+  await expect(page.locator(".game b")).toHaveText(["Impostor", "Wolves"]);
+  await wolves(page).click();
+  await expect(page.locator(".brand")).toHaveText("Wolves");
   await expect(page.getByRole("button", { name: "The app" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Me", exact: true }).click();
   await expect(page.getByText("You read out the calls")).toBeVisible();
   await page.getByRole("button", { name: "Doctor" }).click();
   await page.getByRole("button", { name: "3 min" }).click();
   await page.reload();
-  await thieves(page).click();
+  await wolves(page).click();
   await expect(page.getByRole("button", { name: "Me", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Doctor" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "3 min" })).toHaveAttribute("aria-pressed", "true");
@@ -325,17 +325,17 @@ test("the start page lists the games, and each remembers its settings", async ({
   expect(p.errors).toEqual([]);
 });
 
-// ---- Thieves & Police
+// ---- Wolves
 
 type Seat = { page: Page; name: string };
 
 // The row for this player among the choices. Rows also list who chose them, so by the name a row starts with.
 const choice = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}( |$)`) });
 
-// A Thieves & Police game: the host creates it, and friends join by its link and enter their names.
-async function thievesGame(p: Phones, names: string[], mayor: "The app" | "Me") {
+// A Wolves game: the host creates it, and friends join by its link and enter their names.
+async function wolvesGame(p: Phones, names: string[], mayor: "The app" | "Me") {
   const host = await p.open();
-  await thieves(host).click();
+  await wolves(host).click();
   await host.getByRole("button", { name: mayor, exact: true }).click();
   await host.getByRole("button", { name: "Create game" }).click();
   await expect(host.locator(".codebox .code")).toHaveText(/^\d{4}$/);
@@ -352,95 +352,106 @@ async function thievesGame(p: Phones, names: string[], mayor: "The app" | "Me") 
   return { host, players };
 }
 
-// Each player looks at their card: who has which role. 4 players get one each of these.
+// Each player looks at their card: who has which role. With the usual settings, 4 players get one
+// each of these. Every card's name has as many letters as any other, so none stands out.
 async function lookAtCards(players: Seat[]) {
   const roles: Record<string, Seat> = {};
   for (const seat of players) {
     await seat.page.getByRole("button", { name: "Tap to see your card" }).click();
-    roles[(await seat.page.locator(".front .big").textContent())!] = seat;
+    const name = seat.page.locator(".front .disguise");
+    await expect(name.locator("span")).toHaveCount("Villager".length + 3);
+    await expect(seat.page.locator(".front .roleArt")).toBeVisible();
+    roles[(await name.getAttribute("aria-label"))!] = seat;
   }
-  expect(Object.keys(roles).sort()).toEqual(["Citizen", "Doctor", "Police", "Thief"]);
-  return { thief: roles.Thief, police: roles.Police, doctor: roles.Doctor, citizen: roles.Citizen };
+  expect(Object.keys(roles).sort()).toEqual(["Seer", "Villager", "Witch", "Wolf"]);
+  return { wolf: roles.Wolf, seer: roles.Seer, witch: roles.Witch, villager: roles.Villager };
 }
 
-test("Thieves & Police: a whole game, with the host as the mayor", async ({ phones: p, request }) => {
-  await needsServerVersion(request, 4);
-  const { host, players } = await thievesGame(p, ["Ariun", "Bold", "Chimeg", "Dorj"], "Me");
+test("Wolves: a whole game, with the host as the mayor", async ({ phones: p, request }) => {
+  await needsServerVersion(request, 5);
+  const { host, players } = await wolvesGame(p, ["Ariun", "Bold", "Chimeg", "Dorj"], "Me");
   await expect(host.getByLabel("Your name")).toHaveCount(0); // the mayor doesn't play
   await host.getByRole("button", { name: "Deal the cards" }).click();
-  const { thief, police, doctor, citizen } = await lookAtCards(players);
+  const { wolf, seer, witch, villager } = await lookAtCards(players);
   const everyone = [host, ...players.map((x) => x.page)];
   // The mayor sees every role; nobody else does.
-  await expect(host.locator(".roster li", { hasText: thief.name })).toContainText("Thief");
-  await expect(host.locator(".roster li", { hasText: police.name })).toContainText("Police");
+  await expect(host.locator(".roster li", { hasText: wolf.name })).toContainText("Wolf");
+  await expect(host.locator(".roster li", { hasText: seer.name })).toContainText("Seer");
   await host.getByRole("button", { name: "Start the night" }).click();
 
   // The night: the mayor reads out each call and moves on with Next.
-  await expect(host.locator(".say")).toContainText("The city sleeps.");
+  await expect(host.locator(".say")).toContainText("The village sleeps.");
   for (const x of players) await expect(x.page.locator(".sleep")).toBeVisible();
-  await expect(thief.page.locator("body")).toHaveClass(/night/);
+  await expect(wolf.page.locator("body")).toHaveClass(/night/);
   await host.getByRole("button", { name: "Next" }).click();
-  await expect(host.locator(".say")).toContainText("Thieves, wake up");
-  await choice(thief.page, citizen.name).click();
-  await expect(host.locator(".roster li", { hasText: thief.name }).first()).toContainText(`→ ${citizen.name}`);
-  await expect(police.page.locator(".sleep")).toBeVisible();
+  await expect(host.locator(".say")).toContainText("Wolves, wake up");
+  await choice(wolf.page, villager.name).click();
+  await expect(host.locator(".roster li", { hasText: wolf.name }).first()).toContainText(`→ ${villager.name}`);
+  await expect(seer.page.locator(".sleep")).toBeVisible();
   await host.getByRole("button", { name: "Next" }).click();
-  await expect(host.locator(".say")).toHaveText(/Thieves, sleep\. Police, wake up/);
-  await expect(thief.page.locator(".sleep")).toBeVisible();
-  await choice(police.page, thief.name).click();
-  await police.page.getByRole("button", { name: `Check ${thief.name}` }).click();
-  await expect(police.page.locator(".check")).toHaveText(`${thief.name} is a thief!`);
-  await expect(host.locator(".check")).toHaveText(`${thief.name} is a thief!`);
+  await expect(host.locator(".say")).toHaveText(/Wolves, sleep\. Seer, wake up/);
+  await expect(wolf.page.locator(".sleep")).toBeVisible();
+  await choice(seer.page, wolf.name).click();
+  await seer.page.getByRole("button", { name: `Check ${wolf.name}` }).click();
+  await expect(seer.page.locator(".check")).toHaveText(`${wolf.name} is a wolf!`);
+  await expect(host.locator(".check")).toHaveText(`${wolf.name} is a wolf!`);
   await host.getByRole("button", { name: "Next" }).click();
-  await expect(host.locator(".say")).toContainText("Doctor, wake up");
-  await choice(doctor.page, citizen.name).click();
-  await expect(host.getByText(`Heals: ${citizen.name}`)).toBeVisible();
-  await host.getByRole("button", { name: "Wake the city" }).click();
 
-  // Day 1: the doctor saved the thieves' choice. Only the mayor knows.
+  // The witch sees the wolves' choice and saves them.
+  await expect(host.locator(".say")).toHaveText(/Seer, sleep\. Witch, wake up/);
+  await expect(witch.page.locator(".news")).toHaveText(`The wolves chose ${villager.name}.`);
+  await witch.page.getByRole("button", { name: `Save ${villager.name}` }).click();
+  await expect(host.getByText(`Saves ${villager.name}`)).toBeVisible();
+  await witch.page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(witch.page.locator(".news")).toHaveText("Done. Close your eyes.");
+  await host.getByRole("button", { name: "Wake the village" }).click();
+
+  // Day 1: the witch saved the wolves' choice. Only the mayor knows.
   for (const page of everyone) await expect(page.locator(".news")).toHaveText("Nobody died tonight.");
-  await expect(host.locator(".say")).toContainText("Doctor, sleep. City, wake up.");
-  await expect(host.getByText(`The doctor saved ${citizen.name}.`)).toBeVisible();
-  await expect(citizen.page.getByText("The doctor saved")).toHaveCount(0);
-  await expect(thief.page.locator("body")).not.toHaveClass(/night/);
-  await expect(police.page.locator(".roster")).not.toContainText("Thief"); // roles stay hidden by day
-  await police.page.getByRole("button", { name: "Tap to see your role" }).click();
-  await expect(police.page.locator(".strip")).toContainText(`${thief.name} is a thief!`);
+  await expect(host.locator(".say")).toContainText("Witch, sleep. Village, wake up.");
+  await expect(host.getByText(`Saved tonight: ${villager.name}`)).toBeVisible();
+  await expect(villager.page.getByText("Saved tonight")).toHaveCount(0);
+  await expect(wolf.page.locator("body")).not.toHaveClass(/night/);
+  await expect(seer.page.locator(".roster")).not.toContainText("Wolf"); // roles stay hidden by day
+  await seer.page.getByRole("button", { name: "Tap to see your role" }).click();
+  await expect(seer.page.locator(".strip")).toContainText(`${wolf.name} is a wolf!`);
+  await witch.page.getByRole("button", { name: "Tap to see your role" }).click();
+  await expect(witch.page.locator(".strip")).toContainText("Potions left: poison");
   await host.getByRole("button", { name: "Start the vote" }).click();
 
-  // Everyone but the thief nominates the thief, then votes them out.
+  // Everyone but the wolf nominates the wolf, then votes them out.
   for (const x of players) await expect(x.page.getByRole("heading", { name: "Who should we vote on?" })).toBeVisible();
-  for (const x of [police, doctor, citizen]) await choice(x.page, thief.name).click();
-  await thief.page.getByRole("button", { name: "Nobody" }).click();
+  for (const x of [seer, witch, villager]) await choice(x.page, wolf.name).click();
+  await wolf.page.getByRole("button", { name: "Nobody" }).click();
   for (const x of players) await expect(x.page.getByRole("heading", { name: "Vote: who is out?" })).toBeVisible();
-  for (const x of [police, doctor, citizen]) await choice(x.page, thief.name).click();
-  await thief.page.getByRole("button", { name: "No one" }).click();
+  for (const x of [seer, witch, villager]) await choice(x.page, wolf.name).click();
+  await wolf.page.getByRole("button", { name: "No one" }).click();
 
-  for (const page of everyone) await expect(page.getByRole("heading", { name: "The city wins!" })).toBeVisible();
-  await expect(citizen.page.locator(".roster li", { hasText: thief.name })).toContainText("Thief · voted out on day 1");
+  for (const page of everyone) await expect(page.getByRole("heading", { name: "The village wins!" })).toBeVisible();
+  await expect(villager.page.locator(".roster li", { hasText: wolf.name })).toContainText("Wolf · voted out on day 1");
   await host.getByRole("button", { name: "New game" }).click();
   for (const x of players) await expect(x.page.getByText("Waiting for the host to deal")).toBeVisible();
   await expect(host.locator(".roster li")).toHaveCount(4); // everyone keeps their name for the next game
   expect(p.errors).toEqual([]);
 });
 
-test("Thieves & Police with the app as the mayor: a shared screen, and the night runs by itself", async ({ phones: p, request }) => {
-  await needsServerVersion(request, 4);
-  const { host, players } = await thievesGame(p, ["Erdene", "Gerel", "Khulan", "Nomin"], "The app");
+test("Wolves with the app as the mayor: a shared screen, and the night runs by itself", async ({ phones: p, request }) => {
+  await needsServerVersion(request, 5);
+  const { host, players } = await wolvesGame(p, ["Erdene", "Gerel", "Khulan", "Nomin"], "The app");
   await host.getByRole("button", { name: "This is a shared screen (TV)" }).click();
   await expect(host.getByRole("button", { name: "Play on this device too" })).toBeVisible();
   await host.getByRole("button", { name: "Deal the cards" }).click();
   await expect(host.locator(".call")).toHaveText("Everyone, look at your card.");
-  const { thief, police, doctor, citizen } = await lookAtCards(players);
+  const { wolf, seer, witch, villager } = await lookAtCards(players);
   await host.getByRole("button", { name: "Start the night" }).click();
 
   await expect(host.locator(".call")).toHaveText("Everyone closes their eyes");
   for (const x of players) await expect(x.page.locator(".sleep")).toBeVisible();
-  // After a few seconds the app wakes the thieves: only the thief's phone shows a choice, with a clock.
-  await expect(thief.page.getByText("Choose who to kill")).toBeVisible({ timeout: 15_000 });
-  await expect(thief.page.locator(".clock")).toHaveText(/^0:\d\d$/);
-  await expect(host.locator(".call")).toHaveText("The thieves are awake");
-  for (const x of [police, doctor, citizen]) await expect(x.page.locator(".sleep")).toBeVisible();
+  // After a few seconds the app wakes the wolves: only the wolf's phone shows a choice, with a clock.
+  await expect(wolf.page.getByText("Choose who to kill")).toBeVisible({ timeout: 15_000 });
+  await expect(wolf.page.locator(".clock")).toHaveText(/^0:\d\d$/);
+  await expect(host.locator(".call")).toHaveText("The wolves are awake");
+  for (const x of [seer, witch, villager]) await expect(x.page.locator(".sleep")).toBeVisible();
   await expect(host.getByRole("button", { name: "Next" })).toHaveCount(0); // nobody hurries the app's night
   expect(p.errors).toEqual([]);
 });

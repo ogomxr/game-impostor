@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Ominigames — party games",
-  description: "Party games for friends in one room, each on their own phone: Impostor, and Thieves & Police. Free, no ads. English and Mongolian.",
+  description: "Party games for friends in one room, each on their own phone: Impostor, and Wolves. Free, no ads. English and Mongolian.",
   appleWebApp: { capable: true, title: "Ominigames", statusBarStyle: "black-translucent" },
 };
 
