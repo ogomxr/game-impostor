@@ -2,9 +2,9 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CATEGORY_COUNT, makeCard, maxImpostors, pairPool, shuffle } from "../lib/engine";
+import { CATEGORY_COUNT, MODES, makeCard, maxImpostors, pairPool, shuffle } from "../lib/engine";
 import { LANGS, categoryName, strings, wordText } from "../lib/i18n";
-import { CODE_ALPHABET, normalizeCode } from "../lib/protocol";
+import { CODE_ALPHABET, normalizeCode, parseSettings } from "../lib/protocol";
 import { CATEGORIES, type Word } from "../lib/words";
 
 const A: Word = ["Apple", "Алим"];
@@ -25,10 +25,16 @@ describe("rules", () => {
 
   it("makes the right card for each mode", () => {
     assert.deepEqual(makeCard(0, A, B, false, true), { first: true, impostor: false, word: A });
-    assert.deepEqual(makeCard(0, A, B, true, false), { first: false, impostor: true, hint: null });
-    assert.deepEqual(makeCard(1, A, B, true, false), { first: false, impostor: true, hint: B });
+    assert.deepEqual(makeCard(0, A, B, true, false), { first: false, impostor: true });
     assert.deepEqual(makeCard(2, A, B, true, false), { first: false, impostor: false, word: B });
     assert.deepEqual(makeCard(2, A, B, false, false), { first: false, impostor: false, word: A });
+  });
+
+  it("reads settings, and makes With hint (gone) Classic", () => {
+    assert.deepEqual(parseSettings({ impostors: 2, category: 3, mode: 2 }), { impostors: 2, category: 3, mode: 2 });
+    assert.deepEqual(parseSettings({ impostors: 2, category: 3, mode: 1 }), { impostors: 2, category: 3, mode: 0 });
+    for (const bad of [null, "x", { impostors: 1, category: 0, mode: 3 }, { impostors: 1, category: 0 }])
+      assert.equal(parseSettings(bad), null, JSON.stringify(bad));
   });
 
   it("shuffle keeps every item", () => {
@@ -113,7 +119,7 @@ describe("translations", () => {
     assert.deepEqual(Object.keys(mn).sort(), Object.keys(en).sort());
     const check = (lang: string, key: string, v: unknown) => {
       if (typeof v === "function") v = v(2, 3, "x");
-      if (Array.isArray(v)) return v.forEach((x, i) => check(lang, `${key}[${i}]`, x));
+      if (v && typeof v === "object") return Object.entries(v).forEach(([k, x]) => check(lang, `${key}.${k}`, x));
       assert.equal(typeof v, "string", `${lang}.${key}`);
       assert.ok((v as string).trim(), `${lang}.${key} is empty`);
       assert.doesNotMatch(v as string, /undefined|NaN|\[object/, `${lang}.${key}: "${v}"`);
@@ -124,8 +130,7 @@ describe("translations", () => {
     ] as const)
       for (const [k, v] of Object.entries(t)) check(lang, k, v);
     assert.equal((en.how as string[]).length, (mn.how as string[]).length, "same number of how-to steps");
-    assert.equal((en.modes as string[][]).length, 3);
-    assert.equal((mn.modes as string[][]).length, 3);
+    for (const t of [en, mn]) assert.deepEqual(Object.keys(t.modes as object), MODES.map(String), "a name for each mode, and no others");
   });
 
   it("names every category and shows words in the chosen language", () => {

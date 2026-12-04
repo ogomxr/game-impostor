@@ -2,8 +2,9 @@
 
 // The game itself: connecting, then the lobby, then the rounds. Rendered only in the browser (Game
 // shows nothing until it has restored the saved settings), so window can be read directly.
+// The host runs the game: it deals every round, and ending the game sends every phone to the start.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CATEGORIES } from "@/lib/words";
 import { MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
 import type { RoomView } from "@/lib/protocol";
@@ -17,32 +18,40 @@ type Props = { t: Strings; lang: Lang; room: Room; onLeave: () => void };
 type Part = { t: Strings; lang: Lang; room: Room; v: RoomView; banner: ReactNode; leave: ReactNode };
 
 export function RoomScreen({ t, lang, room, onLeave }: Props) {
+  const [ending, setEnding] = useState(false); // the host is being asked whether to end the game
   const v = room.view;
   const trouble = room.trouble && { offline: t.noInternet, starting: t.starting, down: t.serverDown }[room.trouble];
-  const leave = (
-    <button className="link" onClick={onLeave}>
-      {t.leave}
-    </button>
-  );
 
   if (!v) {
     return (
       <>
         <div className="top">
           <span />
-          {leave}
+          <button className="link" onClick={onLeave}>
+            {t.leave}
+          </button>
         </div>
-        <p className="center mute" role="status">
-          {trouble || t.connecting}
-        </p>
+        <Loader text={trouble || t.connecting} />
       </>
     );
   }
 
-  const banner = !room.connected && (
-    <p className="banner" role="status">
-      {trouble || t.reconnecting}
-    </p>
+  // Leaving takes this phone out of the game. The host leaving ends it for everyone, so it asks first.
+  const leave = (
+    <button className="link" onClick={v.host ? () => setEnding(true) : onLeave}>
+      {v.host ? t.endGame : t.leave}
+    </button>
+  );
+  const banner = (
+    <>
+      {!room.connected && (
+        <p className="banner" role="status">
+          <Spinner />
+          {trouble || t.reconnecting}
+        </p>
+      )}
+      {ending && v.host && <ConfirmEnd t={t} onEnd={onLeave} onCancel={() => setEnding(false)} />}
+    </>
   );
   const part = { t, lang, room, v, banner, leave };
   return v.round === 0 ? <Lobby {...part} /> : <Round {...part} />;
@@ -51,7 +60,7 @@ export function RoomScreen({ t, lang, room, onLeave }: Props) {
 // People join by scanning the QR code; the host deals once everyone is in.
 function Lobby({ t, lang, room, v, banner, leave }: Part) {
   const offline = v.players - v.online;
-  const settings = [t.impostorCount(v.impostors), categoryName(v.settings.category, lang, CATEGORIES), t.modes[v.settings.mode][0]];
+  const settings = [t.impostorCount(v.impostors), categoryName(v.settings.category, lang, CATEGORIES), modeName(t, v.settings.mode)];
   return (
     <>
       <div className="top">
@@ -69,11 +78,9 @@ function Lobby({ t, lang, room, v, banner, leave }: Part) {
       </div>
       <div className="stack">
         {v.host ? (
-          <button disabled={!room.connected || v.online < MIN_PLAYERS} onClick={room.deal}>
-            {t.dealCards}
-          </button>
+          <DealButton room={room} v={v} label={t.dealCards} />
         ) : (
-          <p className="center mute">{t.waitHost}</p>
+          <p className="center mute">{v.hostOnline === false ? t.hostOffline : t.waitHost}</p>
         )}
         {v.online < MIN_PLAYERS && <p className="small mute center">{t.needThree}</p>}
       </div>
@@ -84,8 +91,7 @@ function Lobby({ t, lang, room, v, banner, leave }: Part) {
 function Round({ t, lang, room, v, banner, leave }: Part) {
   const [showInvite, setShowInvite] = useState(false);
   const offline = v.players - v.online;
-  const status =
-    v.players < MIN_PLAYERS ? t.needThree : v.youReady ? t.waitingFor(v.players - v.ready) : t.readyCount(v.ready, v.players);
+  const hostNote = v.online < MIN_PLAYERS ? t.needThree : offline > 0 ? t.sitOut(offline) : null;
   return (
     <>
       <div className="top">
@@ -109,24 +115,16 @@ function Round({ t, lang, room, v, banner, leave }: Part) {
       ) : (
         <p className="note">{t.midRound}</p>
       )}
-      <div className="ready" aria-live="polite">
-        <Dots total={v.players} filled={v.ready} />
-        <p className="small">{status}</p>
+      <div className="next" aria-live="polite">
+        {v.host ? (
+          <>
+            <DealButton room={room} v={v} label={t.nextRound} />
+            {hostNote && <p className="small mute">{hostNote}</p>}
+          </>
+        ) : (
+          <p className="mute">{v.hostOnline === false ? t.hostOffline : t.waitNext}</p>
+        )}
       </div>
-      {v.youReady ? (
-        <button className="ghost" disabled={!room.connected} onClick={() => room.setReady(false)}>
-          {t.cancel}
-        </button>
-      ) : (
-        <button disabled={!room.connected} onClick={() => room.setReady(true)}>
-          {t.nextRound}
-        </button>
-      )}
-      {v.youReady && v.skippable > 0 && (
-        <button className="link wide" disabled={!room.connected} onClick={room.skip}>
-          {t.skipOffline(v.skippable)}
-        </button>
-      )}
       <div className="links">
         <button className="link" onClick={() => setShowInvite(!showInvite)}>
           {showInvite ? t.hideCode : t.addPlayers}
@@ -136,6 +134,83 @@ function Round({ t, lang, room, v, banner, leave }: Part) {
       {showInvite && <Invite t={t} code={v.code} />}
     </>
   );
+}
+
+// The host's Deal the cards / Next round. From the tap until the new round arrives it shows that it is
+// working, and can't be tapped again (the server would ignore a second tap anyway).
+function DealButton({ room, v, label }: { room: Room; v: RoomView; label: string }) {
+  const [tapped, setTapped] = useState<number | null>(null); // the round on screen when tapped
+  const busy = tapped === v.round;
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setTapped(null), 5000); // no new round came: let the host try again
+    return () => clearTimeout(timer);
+  }, [busy]);
+  return (
+    <button
+      disabled={!room.connected || v.online < MIN_PLAYERS || busy}
+      aria-busy={busy}
+      onClick={() => {
+        setTapped(v.round);
+        room.deal();
+      }}
+    >
+      {busy && <Spinner />}
+      {label}
+    </button>
+  );
+}
+
+// Ending the game sends every phone back to the start, so the host confirms it first.
+function ConfirmEnd({ t, onEnd, onCancel }: { t: Strings; onEnd: () => void; onCancel: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (ref.current && !ref.current.open) ref.current.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="confirm"
+      aria-labelledby="end-title"
+      onCancel={(e) => {
+        e.preventDefault(); // Escape: closed by unmounting, so React and the dialog agree
+        onCancel();
+      }}
+      onClick={(e) => e.target === e.currentTarget && onCancel()} // a tap outside the box
+    >
+      <div>
+        <h2 id="end-title">{t.endTitle}</h2>
+        <p>{t.endText}</p>
+        <div className="stack">
+          <button onClick={onEnd}>{t.endGame}</button>
+          <button className="ghost" onClick={onCancel}>
+            {t.keepPlaying}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+// Until the game is on screen: connecting, creating or joining it, or a free game server waking up.
+// Three cards fan out and gather again, like the deck on the start screen.
+function Loader({ text }: { text: string }) {
+  return (
+    <div className="loader" role="status">
+      <div className="shuffle" aria-hidden="true">
+        <i />
+        <i>
+          <Mask />
+        </i>
+        <i />
+      </div>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+function Spinner() {
+  return <span className="spin" aria-hidden="true" />;
 }
 
 function Invite({ t, code }: { t: Strings; code: string }) {
@@ -150,7 +225,7 @@ function Invite({ t, code }: { t: Strings; code: string }) {
   );
 }
 
-// One dot per player; filled ones are online (lobby) or ready (during a round).
+// One dot per player in the room; the filled ones are online.
 function Dots({ total, filled }: { total: number; filled: number }) {
   return (
     <div className="dots" aria-hidden="true">
@@ -161,13 +236,16 @@ function Dots({ total, filled }: { total: number; filled: number }) {
   );
 }
 
+// A game server from before With hint was removed may still report mode 1: show it as Classic.
+const modeName = (t: Strings, mode: number) => (t.modes[mode as Mode] ?? t.modes[0])[0];
+
 function CardFront({ t, lang, card, mode }: { t: Strings; lang: Lang; card: Card; mode: Mode }) {
   if (card.impostor) {
     return (
       <>
         <Mask className="mask" />
         <span className="big">{t.impostor}</span>
-        <span className={card.hint ? "tip hint" : "tip"}>{card.hint ? `${t.hint}: ${wordText(card.hint, lang)}` : t.impostorTip}</span>
+        <span className="tip">{t.impostorTip}</span>
       </>
     );
   }

@@ -7,16 +7,17 @@ Free, no ads, no accounts. English or Mongolian.
 
 Everyone uses their own phone. The host creates a game and gets a 4-character code and a QR code. Friends scan the QR code (or type the code) and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
 
-After each round, everyone taps **Next round**. When the last person taps, every phone gets its new card at the same moment. People who join mid-game get a card from the next round.
+The host runs the game. After each round the host taps **Next round**, and every phone gets its new card at the same moment; everyone else just waits for it. People who join mid-game get a card from the next round. When the host taps **End game**, the game ends for everyone and every phone goes back to the start screen.
 
-Modes: **Classic** (impostor gets no word), **With hint** (impostor gets a similar word as a hint), **Undercover** (impostor gets a similar word and doesn't know they're the impostor).
+Modes: **Classic** (impostor gets no word) and **Undercover** (impostor gets a similar word and doesn't know they're the impostor).
 
 ## How it works
 
 The game server (`server.ts`) is a Node process running [socket.io](https://socket.io). In production the pages are on Vercel and the game server is on Render (see Deploy; both addresses are in `lib/config.ts`). Locally, one process serves both. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
 
-- **Phones that lock or lose signal** keep their place and their card. The game waits for them, and they rejoin when the screen comes back on. If someone has really left, the players who are ready get a **Don't wait for the offline player** button.
-- **Leave** takes the phone out of the game for everyone, so nobody waits for it. If the phone is offline just then, it keeps trying for a minute.
+- **Phones that lock or lose signal** keep their place and their card, and rejoin when the screen comes back on. A round dealt while a phone is offline goes to the others (the host sees how many are offline before tapping **Next round**). A phone offline for 15 minutes is taken out of the game.
+- **The host** is the phone that created the game. Only the host deals, so nobody can while the host is offline, and the others see that. When the host ends the game, or stays offline for 15 minutes, every phone goes back to the start screen.
+- **Leave** takes a player's phone out of the game for everyone. If the phone is offline just then, it keeps trying for a minute.
 - **The screen stays on** while you're in a game, so phones don't lock mid-round. This needs HTTPS, so it works once deployed but not on `http://192.168.x.x` during development.
 - **Reloading the page** rejoins the same game with the same card. The tab remembers its game in `sessionStorage`.
 - **Games are lost when the server restarts.** Phones that were in one go back to the start screen with "That game has ended".
@@ -45,11 +46,13 @@ npm run test:live       # the browser tests against the live site and its game s
 The first time, install the test browser: `npx playwright install chromium`.
 
 - `test/rules.test.ts`: impostor limits, cards per mode, word list checks (both languages filled in, no repeats), and English/Mongolian text.
-- `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, every mode, next round, late joiners, dropped and reconnecting phones, skipping offline players, leaving (also while offline), malformed messages, and which sites may connect. It also checks that no phone receives another player's card.
+- `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, both modes, the host's next round, late joiners and offline players, the host ending the game (by leaving or by staying offline), dropped and reconnecting phones, leaving (also while offline), pages from before these rules, malformed messages, and which sites may connect. It also checks that no phone receives another player's card.
 - `test/config.test.ts`: the production settings agree. The game server address built into the pages matches the service `render.yaml` creates. That service accepts the site, runs the game server, has a health check, and redeploys when any file the server loads changes. Everything the server imports gets installed on Render.
-- `e2e/game.spec.ts`: four browser "phones" play through a real game, plus checks for leaving, reloads, a game that has ended, small screens, languages, wrong codes and an unreachable server. The first two tests check that the pages connect to the game server address built into them, and that the server answers and accepts the site's pages.
+- `e2e/game.spec.ts`: browser "phones" play through real games: joining, the host dealing every round, leaving, the host ending the game, reloads, a game that has ended, small screens, modes, languages, wrong codes and an unreachable server. The first two tests check that the pages connect to the game server address built into them, and that the server answers and accepts the site's pages.
 
 GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`). It also installs and starts the game server with `render.yaml`'s own commands, as Render does. Render deploys a push only after those checks pass. After every push to `main`, `.github/workflows/live.yml` waits for Vercel's deploy, then plays games on the live site (`npm run test:live`). If that fails, GitHub emails you.
+
+A push that changes how the game plays reaches the live game server last, because Render deploys only after every check has passed, the live check included. So that live check plays the new pages against the previous server. The server says which version it is at `/version` (`GAME_VERSION` in `lib/protocol.ts`), and the live tests that need a newer one are skipped. When you change how the game server plays, raise `GAME_VERSION`, and once Render has deployed the push, run `npm run test:live` to play everything on the live site.
 
 ## Deploy
 
@@ -69,7 +72,7 @@ If Render gives the service another address (because the name was taken), put th
 
 The server only accepts pages from `ALLOWED_ORIGINS`, which `render.yaml` sets to the site and its Vercel preview builds. (Two Vercel projects deploy this repo, so it lists the second one's address too. If you delete one, remove its entries.) If you add a custom domain, add it there and to `SITE_URL`. Change settings in `render.yaml` and push, not in Render's dashboard: Render puts `render.yaml`'s values back.
 
-Pushes to `main` then go live. Vercel redeploys the pages every time. Render waits until CI passes, and only redeploys when a file the game server uses changes, because a redeploy ends every game in progress.
+Pushes to `main` then go live. Vercel redeploys the pages every time. Render waits until CI passes, and only redeploys when a file the game server uses changes, because a redeploy ends every game in progress. https://ominigames-impostor.onrender.com/version shows which version and commit the live game server runs.
 
 **If the live game doesn't connect.** Open https://ominigames-impostor.onrender.com/healthz: if it doesn't say `ok`, the Render service isn't running (see its **Events** and **Logs** in Render). A site missing from `ALLOWED_ORIGINS` shows in the logs as "Refused a connection from …". Then run `npm run test:live`: its first two tests say what's wrong (pages built for another server address, no game server, or the server refusing the site).
 
@@ -81,7 +84,7 @@ The QR code always uses the address the site is opened on, so it keeps working w
 
 ## Edit the words or text
 
-- Words: `lib/words.ts`. Each entry is a pair of similar words, each word as `[English, Mongolian]`. Undercover and Hint modes give the impostor the other word in the pair.
+- Words: `lib/words.ts`. Each entry is a pair of similar words, each word as `[English, Mongolian]`. Undercover gives the impostor the other word in the pair.
 - Screen text in English and Mongolian: `lib/i18n.ts`.
 - Rules shared by phones and server (impostor limits, what goes on a card): `lib/engine.ts`. Rooms and dealing: `server/rooms.ts`. Messages between phones and server: `lib/protocol.ts`.
 

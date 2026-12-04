@@ -1,10 +1,10 @@
 // Online games. Each room lives in this server's memory, and the server deals the cards,
 // so a phone only ever receives its own card. Rooms are lost when the server restarts.
 //
-// Players have no seats: whoever opens the room's link or code is added to it.
-// The host deals round 1. After that, a new round is dealt once everyone in the room has tapped
-// Next round. A phone that goes offline (locked screen, lost signal) keeps its place, so the others
-// wait for it; if it is really gone, any ready player can deal without it.
+// Players have no seats: whoever opens the room's link or code is added to it. The phone that
+// created the room is its host and runs the game: it deals every round, to the players online at
+// that moment. A phone that goes offline (locked screen, lost signal) keeps its place and its card,
+// and is taken out if it stays away. When the host leaves, the game ends for everyone.
 
 import { randomInt } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
@@ -30,11 +30,11 @@ type Player = { sockets: Set<string>; removeTimer: NodeJS.Timeout | null };
 type Room = {
   code: string;
   settings: RoomSettings;
-  players: Map<string, Player>; // by player id, in join order; the first online player is the host
+  host: string; // the player id that created the room
+  players: Map<string, Player>; // by player id, in join order
   round: number;
   impostors: number;
   cards: Map<string, Card>; // this round's cards, by player id
-  ready: Set<string>; // player ids that tapped Next round
   deck: number[]; // indexes of word pairs not used yet in this room
   lastPair: number; // index of the pair dealt last, -1 before the first deal
 };
@@ -113,18 +113,6 @@ export function startRooms(
     }
   }
 
-  // Offline players who haven't tapped Next round, if they are the only ones the round is waiting for.
-  function skippable(room: Room) {
-    if (room.round === 0 || room.ready.size < MIN_PLAYERS) return 0;
-    let offline = 0;
-    for (const [id, p] of room.players) {
-      if (room.ready.has(id)) continue;
-      if (isOnline(p)) return 0;
-      offline++;
-    }
-    return offline;
-  }
-
   function view(room: Room, id: string): RoomView {
     const online = onlineIds(room);
     return {
@@ -134,11 +122,12 @@ export function startRooms(
       players: room.players.size,
       online: online.length,
       impostors: room.round ? room.impostors : Math.min(room.settings.impostors, maxImpostors(online.length)),
-      ready: room.ready.size,
-      youReady: room.ready.has(id),
-      skippable: skippable(room),
-      host: online[0] === id,
+      host: id === room.host,
+      hostOnline: online.includes(room.host),
       card: room.cards.get(id) ?? null,
+      ready: 0,
+      youReady: false,
+      skippable: 0,
     };
   }
 
@@ -169,27 +158,42 @@ export function startRooms(
     room.cards = new Map(ids.map((id) => [id, makeCard(room.settings.mode, word, alt, impostors.has(id), id === first)]));
     room.impostors = k;
     room.round += 1;
-    room.ready.clear();
   }
 
-  function dealIfAllReady(room: Room) {
-    if (room.round === 0 || room.players.size < MIN_PLAYERS) return;
-    for (const id of room.players.keys()) if (!room.ready.has(id)) return;
-    deal(room, [...room.players.keys()]);
+  // The host deals the next round to everyone online. `round` is the round on the host's screen, so a
+  // second tap that lands after the deal doesn't skip a round.
+  function dealNext(room: Room, id: string, round: unknown) {
+    if (id !== room.host || round !== room.round) return;
+    const ids = onlineIds(room);
+    if (ids.length < MIN_PLAYERS) return;
+    deal(room, ids);
+    broadcast(room);
   }
 
-  function removePlayer(room: Room, id: string) {
+  // `asking`: the connection that asked to leave, which still needs to hear back.
+  function removePlayer(room: Room, id: string, asking?: string) {
     const p = room.players.get(id);
     if (!p || rooms.get(room.code) !== room) return;
+    if (id === room.host) return endRoom(room, asking);
     if (p.removeTimer) clearTimeout(p.removeTimer);
     room.players.delete(id);
-    room.ready.delete(id);
-    if (room.players.size === 0) {
-      rooms.delete(room.code);
-      return;
-    }
-    dealIfAllReady(room);
     broadcast(room);
+  }
+
+  // The host has left: the game is over for everyone. Each phone is told, and its connection is
+  // closed too, so pages from before "ended" reconnect, find the game gone, and say it has ended.
+  function endRoom(room: Room, asking?: string) {
+    rooms.delete(room.code);
+    for (const p of room.players.values()) {
+      if (p.removeTimer) clearTimeout(p.removeTimer);
+      for (const sid of p.sockets) {
+        const s = io.sockets.sockets.get(sid);
+        if (!s) continue;
+        s.data = {};
+        s.emit("ended", { code: room.code });
+        if (sid !== asking) s.conn.close();
+      }
+    }
   }
 
   // The socket's player, if it has one in a room that still exists.
@@ -267,11 +271,11 @@ export function startRooms(
       const room: Room = {
         code: newCode(),
         settings,
+        host: a.player,
         players: new Map(),
         round: 0,
         impostors: 0,
         cards: new Map(),
-        ready: new Set(),
         deck: [],
         lastPair: -1,
       };
@@ -293,31 +297,17 @@ export function startRooms(
       broadcast(room);
     });
 
-    // Host only: deal round 1 to everyone online.
-    socket.on("deal", () => {
+    // Host only. Pages from before the host dealt every round send no round: they deal the first one.
+    socket.on("deal", (round) => {
       const c = current();
-      if (!c || c.room.round !== 0) return;
-      const ids = onlineIds(c.room);
-      if (ids[0] !== c.id || ids.length < MIN_PLAYERS) return;
-      deal(c.room, ids);
-      broadcast(c.room);
+      if (c) dealNext(c.room, c.id, round ?? 0);
     });
 
+    // From pages from before the host dealt every round, where everyone tapped Next round: the host's
+    // tap deals, the others' do nothing.
     socket.on("ready", (on, round) => {
       const c = current();
-      if (!c || c.room.round === 0 || (round !== undefined && round !== c.room.round)) return;
-      if (on === true) c.room.ready.add(c.id);
-      else c.room.ready.delete(c.id);
-      dealIfAllReady(c.room);
-      broadcast(c.room);
-    });
-
-    // Deal without the offline players who haven't tapped Next round.
-    socket.on("skip", () => {
-      const c = current();
-      if (!c || !c.room.ready.has(c.id) || skippable(c.room) === 0) return;
-      deal(c.room, [...c.room.ready]);
-      broadcast(c.room);
+      if (c && on === true) dealNext(c.room, c.id, round ?? c.room.round);
     });
 
     // The message names the seat, which may be one this socket lost while reconnecting.
@@ -329,7 +319,7 @@ export function startRooms(
           const s = io.sockets.sockets.get(sid);
           if (s) s.data = {};
         }
-        removePlayer(c.room, c.id);
+        removePlayer(c.room, c.id, socket.id);
       }
       detach(socket); // and any other seat this connection still holds
       if (typeof reply === "function") reply();

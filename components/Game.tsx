@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CATEGORIES, type Word } from "@/lib/words";
-import { CATEGORY_COUNT, type Mode } from "@/lib/engine";
+import { CATEGORY_COUNT, MODES } from "@/lib/engine";
 import { CODE_LENGTH, normalizeCode, parseSettings, type RoomError, type RoomSettings } from "@/lib/protocol";
 import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
 import { RoomScreen } from "./RoomScreen";
@@ -12,7 +12,7 @@ import { useWakeLock } from "./useWakeLock";
 
 type Screen = "home" | "setup" | "join" | "room";
 type Saved = { lang?: string; setup?: Partial<RoomSettings> };
-type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded";
+type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded" | "hostEnded";
 
 const STORAGE_KEY = "impostor-v3";
 const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
@@ -67,9 +67,9 @@ export default function Game() {
   useEffect(() => {
     const f = room.failure;
     if (!f) return;
-    if (f.during === "rejoin" && f.error === "not_found") {
-      // The game this phone was in is gone (it ended, or the server restarted): back to the start.
-      setError("gameEnded");
+    if (f.during === "play" || (f.during === "rejoin" && f.error === "not_found")) {
+      // The game this phone was in is gone (the host ended it, or the server restarted): back to the start.
+      setError(f.during === "play" ? "hostEnded" : "gameEnded");
       setScreen("home");
     } else {
       setError(ERROR_KEY[f.error]);
@@ -147,9 +147,9 @@ export default function Game() {
         </div>
         <span className="h">{t.mode}</span>
         <div className="chips">
-          {t.modes.map(([name], i) => (
-            <button key={name} aria-pressed={setup.mode === i} onClick={() => updateSetup({ mode: i as Mode })}>
-              {name}
+          {MODES.map((mode) => (
+            <button key={mode} aria-pressed={setup.mode === mode} onClick={() => updateSetup({ mode })}>
+              {t.modes[mode][0]}
             </button>
           ))}
         </div>

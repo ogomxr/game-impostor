@@ -128,6 +128,9 @@ button:disabled {
   cursor: default;
   transform: none;
 }
+button[aria-busy="true"]:disabled {
+  opacity: 0.8;
+}
 button:focus-visible,
 input:focus-visible,
 summary:focus-visible {
@@ -152,10 +155,6 @@ button.link {
 button.link.back {
   margin-left: -8px;
   text-decoration: none;
-}
-button.link.wide {
-  display: block;
-  width: 100%;
 }
 .stack {
   display: grid;
@@ -331,12 +330,13 @@ button.link.wide {
   white-space: nowrap;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
 }
-.ready {
-  margin: 24px 0 10px;
+/* the host's Next round, or what everyone else is waiting for */
+.next {
+  margin: 30px 0 6px;
   text-align: center;
 }
-.ready p {
-  margin: 0;
+.next p {
+  margin: 8px 0 0;
 }
 .links {
   display: flex;
@@ -422,10 +422,6 @@ button.link.wide {
   font-weight: 600;
   font-size: 15px;
 }
-.front .hint {
-  font-size: 18px;
-  font-weight: 800;
-}
 .front.imp {
   background: var(--ink);
   color: var(--on);
@@ -436,6 +432,114 @@ button.link.wide {
 .front .mask {
   width: 100px;
   margin-bottom: 6px;
+}
+
+/* loading: three cards fan out and gather again, like the deck on the start screen */
+.loader {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  margin-top: 14vh;
+  text-align: center;
+  font-weight: 600;
+}
+.loader p {
+  margin: 0;
+  max-width: 320px;
+}
+.shuffle {
+  position: relative;
+  width: 140px;
+  height: 96px;
+}
+.shuffle i {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  width: 54px;
+  height: 74px;
+  margin-left: -27px;
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.28);
+  animation: fan 1.8s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+}
+.shuffle i:nth-child(1) {
+  --fan: translateX(-40px) rotate(-14deg);
+}
+.shuffle i:nth-child(2) {
+  --fan: translateY(-10px);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: var(--btn);
+}
+.shuffle i:nth-child(3) {
+  --fan: translateX(40px) rotate(14deg);
+  animation-delay: 0.06s;
+}
+.shuffle svg {
+  width: 36px;
+}
+@keyframes fan {
+  0%,
+  100% {
+    transform: none;
+  }
+  40%,
+  70% {
+    transform: var(--fan);
+  }
+}
+.spin {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 8px;
+  vertical-align: -0.12em;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* the host's "End the game for everyone?" */
+.confirm {
+  width: min(360px, calc(100% - 40px));
+  max-width: none;
+  border: 0;
+  border-radius: 22px;
+  padding: 0;
+  background: var(--ink);
+  color: var(--on);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  text-align: center;
+  animation: pop 0.18s ease-out;
+}
+.confirm > div {
+  padding: 26px 20px 20px;
+}
+.confirm h2 {
+  color: var(--btn);
+  font-size: 26px;
+}
+.confirm .stack {
+  margin-top: 20px;
+}
+.confirm::backdrop {
+  background: rgba(28, 19, 17, 0.6);
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
 }
 
 /* home */
@@ -505,8 +609,16 @@ ol li {
 @media (prefers-reduced-motion: reduce) {
   .dealt,
   .card,
+  .confirm,
   button {
     animation: none;
     transition: none;
+  }
+  .shuffle i {
+    animation: none;
+    transform: var(--fan);
+  }
+  .spin {
+    animation-duration: 2s;
   }
 }

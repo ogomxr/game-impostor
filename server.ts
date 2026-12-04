@@ -13,6 +13,7 @@
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
+import { GAME_VERSION } from "./lib/protocol";
 import { startRooms } from "./server/rooms";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -34,6 +35,11 @@ async function main() {
     // Only this server answers here (Next.js alone, e.g. on Vercel, returns 404), so hosts and
     // smoke tests can check that the game server is really running.
     if (req.url === "/healthz") return void res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    // Which game server this is, so the live check can tell whether Render has deployed the latest one.
+    if (req.url === "/version") {
+      const about = { version: GAME_VERSION, commit: process.env.RENDER_GIT_COMMIT ?? null }; // Render sets the commit
+      return void res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(about));
+    }
     if (pages) return void pages(req, res);
     res.writeHead(404, { "content-type": "text/plain" }).end("Impostor game server. The game itself is on its website.");
   });

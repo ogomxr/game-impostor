@@ -1,6 +1,7 @@
 // Real browsers playing real games. Each "phone" is its own browser context (own storage, own socket).
 
-import { devices, expect, test as base, type BrowserContext, type Page } from "@playwright/test";
+import { devices, expect, test as base, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { GAME_VERSION } from "../lib/protocol";
 
 type Phones = { open(path?: string, size?: { width: number; height: number }): Promise<Page>; errors: string[] };
 
@@ -49,8 +50,21 @@ async function dealtGame(p: Phones, friends: number, size?: { width: number; hei
 }
 
 const serverURL = () => test.info().config.metadata.serverURL as string;
+const deployed = () => test.info().config.metadata.deployed === true;
 // Pages and game server on different addresses, like Vercel + Render.
 const separateServer = () => new URL(serverURL()).origin !== new URL(test.info().project.use.baseURL!).origin;
+
+// A push that changes how the game plays reaches the live game server last: Render deploys it only
+// after every check on the push has passed, this live check included. So the live check of such a
+// push plays against the previous game server, and skips the tests that one can't pass. Once Render
+// has deployed it, run `npm run test:live` (or the Live check again) to play them all. A game server
+// this run started is always this version, so locally nothing is skipped.
+async function needsServerVersion(request: APIRequestContext, version = GAME_VERSION) {
+  if (!deployed()) return;
+  const res = await request.get(`${serverURL()}/version`, { timeout: 150_000 });
+  const running = res.ok() ? Number((await res.json()).version) : 1; // version 1 had no /version
+  test.skip(running < version, `the game server runs version ${running}, and this needs ${version}: Render deploys it after this check passes`);
+}
 
 // The first two tests say what's wrong when the live game doesn't connect. They are separate, so one
 // run reports both a server that is down and pages built for the wrong address.
@@ -73,9 +87,11 @@ test("the game server is running and accepts this site", async ({ request, baseU
   expect(handshake.status(), `the game server refused pages from ${origin}: check ALLOWED_ORIGINS`).toBe(200);
   expect(await handshake.text()).toMatch(/^0\{"sid"/);
   if (separateServer()) expect(handshake.headers()["access-control-allow-origin"]).toBe(origin);
+  // The live check trusts /version to say when the live server is behind, so it must report this one.
+  if (!deployed()) expect((await (await request.get(`${server}/version`)).json()).version).toBe(GAME_VERSION);
 });
 
-test("a full game: friends join by QR link and by code, and rounds stay in sync", async ({ phones: p }) => {
+test("a full game: friends join by QR link and by code, and the host deals", async ({ phones: p }) => {
   const host = await p.open();
   const code = await createGame(host);
   await expect(host.getByRole("button", { name: "Deal the cards" })).toBeDisabled();
@@ -99,15 +115,18 @@ test("a full game: friends join by QR link and by code, and rounds stay in sync"
 
   await byCode.getByRole("button", { name: "Tap to see your card" }).click();
   await expect(byCode.locator(".front")).toContainText(/Your word|Impostor/);
+  expect(p.errors).toEqual([]);
+});
 
-  // Nobody moves on until the last person taps Next round.
-  for (const page of [host, byLink, byCode]) await page.getByRole("button", { name: "Next round" }).click();
-  await expect(third.getByText("3 of 4 ready")).toBeVisible();
-  await expect(host.getByText("Waiting for 1 more")).toBeVisible();
-  for (const page of all) await expect(page.getByText("Round 1")).toBeVisible();
-  await third.getByRole("button", { name: "Next round" }).click();
-  for (const page of all) await expect(page.getByText("Round 2")).toBeVisible();
-
+test("only the host deals the next round, and every phone gets it at once", async ({ phones: p, request }) => {
+  await needsServerVersion(request);
+  const [host, ...others] = await dealtGame(p, 3);
+  for (const page of others) {
+    await expect(page.getByText("Waiting for the host to deal the next round")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Next round" })).toHaveCount(0);
+  }
+  await host.getByRole("button", { name: "Next round" }).click();
+  for (const page of [host, ...others]) await expect(page.getByText("Round 2")).toBeVisible();
   expect(p.errors).toEqual([]);
 });
 
@@ -122,14 +141,31 @@ test("reloading the page rejoins with the same card", async ({ phones: p }) => {
   expect(p.errors).toEqual([]);
 });
 
-test("a phone that taps Leave is out of the game, so nobody waits for it", async ({ phones: p }) => {
-  const [host, a, b, leaver] = await dealtGame(p, 3);
+test("a player who taps Leave is out of the game, not just offline", async ({ phones: p }) => {
+  const [host, , , leaver] = await dealtGame(p, 3);
   await leaver.getByRole("button", { name: "Leave" }).click();
   await expect(leaver.getByRole("button", { name: "Start a game" })).toBeVisible();
-  // Kept as an offline player instead, it would hold up every round.
-  for (const page of [host, a, b]) await page.getByRole("button", { name: "Next round" }).click();
-  for (const page of [host, a, b]) await expect(page.getByText("Round 2")).toBeVisible();
   await expect(host.locator(".pill.live")).toHaveText("3 online");
+  expect(p.errors).toEqual([]);
+});
+
+test("when the host ends the game, every phone goes back to the start screen", async ({ phones: p, request }) => {
+  await needsServerVersion(request);
+  const [host, ...others] = await dealtGame(p, 2);
+  const dialog = host.getByRole("dialog", { name: "End the game for everyone?" });
+  await host.getByRole("button", { name: "End game" }).click();
+  await dialog.getByRole("button", { name: "Keep playing" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await host.getByRole("button", { name: "End game" }).click();
+  await dialog.getByRole("button", { name: "End game" }).click();
+  await expect(host.getByRole("button", { name: "Start a game" })).toBeVisible();
+  for (const page of others) {
+    await expect(page.locator(".err")).toHaveText("The host ended the game. Start a new one or join another.");
+    await page.reload(); // and the tab doesn't go back into it
+    await expect(page.getByRole("button", { name: "Start a game" })).toBeVisible();
+    await expect(page.locator(".err")).toHaveCount(0);
+  }
   expect(p.errors).toEqual([]);
 });
 
@@ -144,13 +180,30 @@ test("coming back to a game that has ended says so, on the start screen", async 
   expect(p.errors).toEqual([]);
 });
 
-test("Next round is on screen without scrolling on a small phone", async ({ phones: p }) => {
+test("the host's Next round, and what the others wait for, fit on a small phone's screen", async ({ phones: p }) => {
   const small = { width: 375, height: 560 }; // about an iPhone SE in Safari
-  const all = await dealtGame(p, 2, small);
-  for (const page of all) {
-    const box = await page.getByRole("button", { name: "Next round" }).boundingBox();
-    expect(box && box.y + box.height).toBeLessThanOrEqual(small.height);
-  }
+  const [host, ...others] = await dealtGame(p, 2, small);
+  const bottom = async (box: Promise<{ y: number; height: number } | null>) => {
+    const b = await box;
+    return b && b.y + b.height;
+  };
+  expect(await bottom(host.getByRole("button", { name: "Next round" }).boundingBox())).toBeLessThanOrEqual(small.height);
+  for (const page of others)
+    expect(await bottom(page.getByText("Waiting for the host to deal the next round").boundingBox())).toBeLessThanOrEqual(small.height);
+  expect(p.errors).toEqual([]);
+});
+
+test("game modes: Classic and Undercover", async ({ phones: p }) => {
+  const page = await p.open();
+  // Settings saved while the With hint mode existed come back as Classic.
+  await page.evaluate(() => localStorage.setItem("impostor-v3", JSON.stringify({ setup: { impostors: 2, category: 0, mode: 1 } })));
+  await page.reload();
+  await page.getByRole("button", { name: "Start a game" }).click();
+  await expect(page.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "With hint" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undercover" }).click();
+  await expect(page.getByText("doesn't know they're the impostor")).toBeVisible();
   expect(p.errors).toEqual([]);
 });
 
@@ -186,6 +239,7 @@ test("says so when the game server can't be reached", async ({ phones: p }) => {
   await page.reload(); // WebSocket routing and the clock apply from the next page load
   await page.getByRole("button", { name: "Start a game" }).click();
   await page.getByRole("button", { name: "Create game" }).click();
+  await expect(page.locator(".loader .shuffle")).toBeVisible(); // the loading animation
   if (separateServer()) {
     // A separate free server may be asleep: for up to 90 s it is "starting", then it is "down".
     await expect(page.getByText("Starting the game server")).toBeVisible({ timeout: 15_000 });

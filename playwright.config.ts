@@ -26,7 +26,9 @@ export default defineConfig({
   retries: ci ? 1 : 0,
   workers: 1, // tests share one game server
   reporter: ci ? [["github"], ["html", { open: "never" }]] : "list",
-  metadata: { serverURL },
+  // deployed: a game server this run didn't start, which may still run an older version than these
+  // pages (e2e/game.spec.ts skips what that one can't do yet)
+  metadata: { serverURL, deployed: !!(external || process.env.E2E_SERVER_URL) },
   use: {
     ...devices["Pixel 7"],
     baseURL: pagesURL,

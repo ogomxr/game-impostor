@@ -10,7 +10,8 @@ import type { ClientToServer, RoomError, RoomSettings, RoomView, ServerToClient 
 type RoomSocket = Socket<ServerToClient, ClientToServer>;
 // What failed. "rejoin" is going back into a game this tab was in (after a reload or a dropped
 // connection): not_found then means that game has ended, for example because the server restarted.
-export type RoomFailure = { error: RoomError; during: "create" | "join" | "rejoin" };
+// "ended" during "play": the host ended the game this phone was in.
+export type RoomFailure = { error: RoomError; during: "create" | "join" | "rejoin" } | { error: "ended"; during: "play" };
 // Why the game server can't be reached at the moment:
 //   offline   this phone has no network
 //   starting  a free Render server that was asleep is starting up, which takes up to a minute
@@ -133,6 +134,16 @@ export function useRoom() {
         round = v.round;
         setView(v);
       });
+      // The host ended the game: this phone is out of it, with nothing to tell the server.
+      s.on("ended", (a) => {
+        if (!current() || a?.code !== codeRef.current) return;
+        socketRef.current = null;
+        s.auth = {};
+        s.disconnect();
+        setConnected(false);
+        setTrouble(null);
+        fail({ error: "ended", during: "play" });
+      });
       socketRef.current = s;
       return s;
     };
@@ -196,10 +207,9 @@ export function useRoom() {
         setTrouble(null);
         enter(null);
       },
-      deal: () => send((s) => s.emit("deal")),
-      // With the round on screen, so a second tap that lands after the next deal doesn't count there.
-      setReady: (on: boolean) => send((s) => s.emit("ready", on, round)),
-      skip: () => send((s) => s.emit("skip")),
+      // Host only: deal the next round. With the round on screen, so a second tap that lands after the
+      // deal doesn't skip a round.
+      deal: () => send((s) => s.emit("deal", round)),
     };
   }, []);
 

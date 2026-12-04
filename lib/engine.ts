@@ -2,10 +2,13 @@
 
 import { CATEGORIES, type Pair, type Word } from "./words";
 
-export type Mode = 0 | 1 | 2; // 0 classic, 1 with hint, 2 undercover
+// 0 Classic, 2 Undercover. 1 was "With hint", which is gone: games asked for with it (by pages from
+// before, or settings saved then) are Classic. The numbers stay, because old pages send them.
+export type Mode = 0 | 2;
+export const MODES: readonly Mode[] = [0, 2];
 
 // What one player sees on their card. In Undercover the impostor gets a normal-looking card with the other word.
-export type Card = { first: boolean } & ({ impostor: false; word: Word } | { impostor: true; hint: Word | null });
+export type Card = { first: boolean } & ({ impostor: false; word: Word } | { impostor: true });
 
 // 0 = Mixed (all categories), 1..n = CATEGORIES[i - 1]
 export const CATEGORY_COUNT = CATEGORIES.length + 1;
@@ -28,5 +31,5 @@ export function pairPool(category: number): readonly Pair[] {
 export function makeCard(mode: Mode, word: Word, alt: Word, impostor: boolean, first: boolean): Card {
   if (!impostor) return { first, impostor: false, word };
   if (mode === 2) return { first, impostor: false, word: alt };
-  return { first, impostor: true, hint: mode === 1 ? alt : null };
+  return { first, impostor: true };
 }

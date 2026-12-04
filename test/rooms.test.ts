@@ -17,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(() => server.close());
 
-// A lobby with `n` players: the first one created the room.
+// A lobby with `n` players: the first one created the room, so it is the host.
 async function lobby(n: number, settings = CLASSIC, s = server) {
   const host = await s.phone();
   const created = await host.create(settings);
@@ -34,7 +34,7 @@ async function lobby(n: number, settings = CLASSIC, s = server) {
 
 async function dealt(n: number, settings = CLASSIC) {
   const game = await lobby(n, settings);
-  game.host.socket.emit("deal");
+  game.host.socket.emit("deal", 0);
   await onRound(game.players, 1);
   return game;
 }
@@ -47,18 +47,17 @@ const cardOf = (p: Phone): Card => {
   return p.view.card;
 };
 const wordOf = (c: Card) => (c.impostor ? null : c.word.join("/"));
+const someWord = (phones: Phone[]) => wordOf(phones.map(cardOf).find((c) => !c.impostor)!);
 
-async function everyoneReady(phones: Phone[], round: number) {
-  for (const p of phones) p.socket.emit("ready", true, round);
+// The host taps Next round, and the phones get the next round.
+async function nextRound(host: Phone, phones: Phone[]) {
+  const round = host.view!.round;
+  host.socket.emit("deal", round);
   await onRound(phones, round + 1);
 }
-const pairOf = (phones: Phone[]) => {
-  const cards = phones.map(cardOf);
-  const word = wordOf(cards.find((c) => !c.impostor)!)!;
-  const hint = cards.find((c) => c.impostor)!;
-  assert.ok(hint.impostor && hint.hint);
-  return [word, hint.hint.join("/")].sort().join(" + ");
-};
+// In Undercover, both words of this round's pair are on someone's card.
+const pairOf = (phones: Phone[]) => [...new Set(phones.map(cardOf).map(wordOf))].sort().join(" + ");
+const closed = (p: Phone) => new Promise<string>((resolve) => p.socket.once("disconnect", resolve));
 
 describe("creating and joining", () => {
   it("creates a room with a 4-character code; the creator is host in the lobby", async () => {
@@ -66,6 +65,7 @@ describe("creating and joining", () => {
     assert.match(code, /^[2-9A-HJ-NP-Z]{4}$/);
     assert.equal(host.view?.round, 0);
     assert.equal(host.view?.host, true);
+    assert.equal(host.view?.hostOnline, true);
     assert.equal(host.view?.card, null);
   });
 
@@ -83,6 +83,14 @@ describe("creating and joining", () => {
     }
     const shortId = await p.socket.emitWithAck("create", { player: "x", settings: CLASSIC });
     assert.deepEqual(shortId, { ok: false, error: "bad_request" });
+  });
+
+  it("With hint is gone: a game asked for with it, by pages from before, is Classic", async () => {
+    const { players } = await dealt(5, { impostors: 2, category: 0, mode: 1 } as unknown as RoomSettings);
+    assert.equal(players[0].view?.settings.mode, 0);
+    const impostors = players.map(cardOf).filter((c) => c.impostor);
+    assert.equal(impostors.length, 2);
+    for (const c of impostors) assert.deepEqual(Object.keys(c).sort(), ["first", "impostor"], "no word and no hint");
   });
 
   it("an unknown code fails with not_found", async () => {
@@ -113,18 +121,18 @@ describe("creating and joining", () => {
 describe("dealing", () => {
   it("only the host can deal, and only with at least 3 players", async () => {
     const { host, players } = await lobby(2);
-    host.socket.emit("deal");
+    host.socket.emit("deal", 0);
     await host.settle();
     assert.equal(host.view?.round, 0, "2 players: no deal");
 
     const third = await server.phone();
     await third.join(host.view!.code);
     await allSee([...players, third], (v) => v.players === 3, "3 players");
-    players[1].socket.emit("deal");
+    players[1].socket.emit("deal", 0);
     await players[1].settle();
     assert.equal(players[1].view?.round, 0, "non-host can't deal");
 
-    host.socket.emit("deal");
+    host.socket.emit("deal", 0);
     await onRound([...players, third], 1);
   });
 
@@ -142,31 +150,20 @@ describe("dealing", () => {
     });
   }
 
-  it("Classic: impostors get no word and no hint", async () => {
+  it("Classic: impostors get no word", async () => {
     const { players } = await dealt(5, { impostors: 2, category: 0, mode: 0 });
-    for (const c of players.map(cardOf)) if (c.impostor) assert.equal(c.hint, null);
-  });
-
-  it("With hint: impostors get the other word of the pair", async () => {
-    const { players } = await dealt(5, { impostors: 2, category: 0, mode: 1 });
-    const cards = players.map(cardOf);
-    const word = cards.find((c) => !c.impostor);
-    for (const c of cards) {
-      if (!c.impostor) continue;
-      assert.ok(c.hint, "has a hint");
-      assert.notEqual(c.hint.join("/"), wordOf(word!), "hint differs from the secret word");
-    }
+    for (const c of players.map(cardOf)) if (c.impostor) assert.deepEqual(Object.keys(c).sort(), ["first", "impostor"]);
   });
 
   it("Undercover: anyone may go first, the undercover player too, since they don't know", async () => {
-    const { players } = await dealt(3, { impostors: 1, category: 0, mode: 2 });
+    const { host, players } = await dealt(3, { impostors: 1, category: 0, mode: 2 });
     let undercoverFirst = false;
     for (let round = 1; round <= 40 && !undercoverFirst; round++) {
       const cards = players.map(cardOf);
       const counts = new Map<string, number>();
       for (const c of cards) counts.set(wordOf(c)!, (counts.get(wordOf(c)!) ?? 0) + 1);
       undercoverFirst = cards.some((c) => c.first && counts.get(wordOf(c)!) === 1);
-      if (!undercoverFirst) await everyoneReady(players, round);
+      if (!undercoverFirst) await nextRound(host, players);
     }
     assert.ok(undercoverFirst, "in 40 rounds the undercover player went first at least once");
   });
@@ -181,7 +178,7 @@ describe("dealing", () => {
   });
 
   it("a phone only ever receives its own card", async () => {
-    const { players } = await dealt(5, { impostors: 2, category: 0, mode: 1 });
+    const { players } = await dealt(5, { impostors: 2, category: 0, mode: 2 });
     for (const p of players) {
       const sent = JSON.stringify(p.view);
       for (const other of players) if (other !== p) assert.ok(!sent.includes(other.id), "no other player ids");
@@ -189,6 +186,7 @@ describe("dealing", () => {
         "card",
         "code",
         "host",
+        "hostOnline",
         "impostors",
         "online",
         "players",
@@ -203,78 +201,147 @@ describe("dealing", () => {
 });
 
 describe("next round", () => {
-  it("waits for the last tap, then moves everyone together with a new word", async () => {
-    const { players } = await dealt(4);
-    const before = wordOf(cardOf(players.find((p) => !cardOf(p).impostor)!));
-    for (const p of players.slice(0, 3)) p.socket.emit("ready", true);
-    await allSee(players, (v) => v.ready === 3, "3 of 4 ready");
-    assert.ok(players.every((p) => p.view?.round === 1), "still round 1");
-    players[3].socket.emit("ready", true);
-    await onRound(players, 2);
-    assert.ok(players.every((p) => p.view?.ready === 0 && !p.view.youReady), "ready resets");
-    const after = wordOf(cardOf(players.find((p) => !cardOf(p).impostor)!));
-    assert.notEqual(after, before, "new word");
+  it("the host deals it to everyone at once, with a new word", async () => {
+    const { host, players } = await dealt(4);
+    const before = someWord(players);
+    await nextRound(host, players);
+    assert.ok(players.every((p) => p.view?.card), "everyone has a card");
+    assert.notEqual(someWord(players), before, "new word");
   });
 
-  it("taking a tap back holds the round", async () => {
-    const { players } = await dealt(3);
-    players[0].socket.emit("ready", true);
-    players[1].socket.emit("ready", true);
-    await allSee(players, (v) => v.ready === 2, "2 ready");
-    players[1].socket.emit("ready", false);
-    await allSee(players, (v) => v.ready === 1, "1 ready");
-    players[2].socket.emit("ready", true);
-    await allSee(players, (v) => v.ready === 2, "2 ready again");
-    assert.equal(players[0].view?.round, 1);
+  it("only the host deals it, and a second tap that lands after the deal doesn't skip a round", async () => {
+    const { host, players } = await dealt(3);
+    const other = players[1];
+    other.socket.emit("deal", 1);
+    other.socket.emit("ready", true, 1); // as pages from before did, when everyone tapped Next round
+    await other.settle();
+    assert.equal(other.view?.round, 1, "the others can't deal");
+    host.socket.emit("deal", 1);
+    host.socket.emit("deal", 1); // a double tap
+    await onRound(players, 2);
+    await host.settle();
+    assert.equal(host.view?.round, 2, "the second tap didn't deal round 3");
+  });
+
+  it("goes to the players online: offline ones sit it out, and get a card the round after they're back", async () => {
+    const { code, host, players } = await dealt(4);
+    const away = players[3];
+    away.socket.close();
+    await host.until((v) => v.online === 3 && v.players === 4, "one offline");
+    await nextRound(host, players.slice(0, 3));
+    const back = await server.phone(away.id);
+    assert.deepEqual(await back.join(code), { ok: true });
+    await back.until((v) => v.round === 2 && v.online === 4, "back in round 2");
+    assert.equal(back.view?.card, null, "sat this round out");
+    await nextRound(host, [...players.slice(0, 3), back]);
+    assert.ok(back.view?.card, "a card again");
+  });
+
+  it("needs 3 players online", async () => {
+    const { host, players } = await dealt(3);
+    players[2].socket.close();
+    await host.until((v) => v.online === 2, "one offline");
+    host.socket.emit("deal", 1);
+    await host.settle();
+    assert.equal(host.view?.round, 1);
+  });
+
+  it("someone who joins mid-round sits out, then gets a card from the next round", async () => {
+    const { code, host, players } = await dealt(3);
+    const late = await server.phone();
+    await late.join(code);
+    await late.until((v) => v.round === 1, "late joiner sees round 1");
+    assert.equal(late.view?.card, null, "no card this round");
+    await nextRound(host, [...players, late]);
+    assert.ok(late.view?.card, "late joiner has a card");
   });
 
   it("words don't repeat in a room until the category runs out, nor twice in a row after", async () => {
-    const { players } = await dealt(3, { impostors: 1, category: NATURE, mode: 1 });
+    const { host, players } = await dealt(3, { impostors: 1, category: NATURE, mode: 2 });
     const seen = new Set<string>();
     const pairs = pairPool(NATURE).length;
     for (let round = 1; round <= pairs; round++) {
       const pair = pairOf(players);
       assert.ok(!seen.has(pair), `round ${round} repeats ${pair}`);
       seen.add(pair);
-      await everyoneReady(players, round);
+      await nextRound(host, players);
     }
     assert.equal(seen.size, pairs, "used the whole category");
     const last = [...seen].at(-1);
     assert.notEqual(pairOf(players), last, "the next round starts the list again, but not with the last pair");
   });
 
-  it("a second tap that lands after the next deal doesn't count in the new round", async () => {
-    const { players } = await dealt(3);
-    players[0].socket.emit("ready", true, 1);
+  it("pages from before: the host's Next round deals, the others' taps don't, and Deal only deals round 1", async () => {
+    const { host, players } = await lobby(3);
+    host.socket.emit("deal"); // no round: the first deal
+    await onRound(players, 1);
+    host.socket.emit("deal"); // no round: never a later one
     players[1].socket.emit("ready", true, 1);
-    await allSee(players, (v) => v.ready === 2, "2 ready");
-    players[2].socket.emit("ready", true, 1); // a double tap: the first deals round 2
-    players[2].socket.emit("ready", true, 1);
+    players[2].socket.emit("ready", true); // pages from before that sent no round
+    await Promise.all(players.slice(1).map((p) => p.settle()));
+    await host.settle(); // after the others' taps were read, so a deal they caused would be here by now
+    assert.equal(host.view?.round, 1);
+    assert.deepEqual([host.view?.ready, host.view?.youReady, host.view?.skippable], [0, false, 0], "what those pages read");
+    host.socket.emit("ready", true, 1);
     await onRound(players, 2);
-    players[0].socket.emit("ready", true, 2);
-    await allSee(players, (v) => v.ready === 1, "only the real tap in round 2");
-    assert.equal(players[2].view?.youReady, false);
+    host.socket.emit("ready", false, 2); // their Cancel does nothing
+    host.socket.emit("ready", true); // no round: the round on screen
+    await onRound(players, 3);
+  });
+});
+
+describe("the host", () => {
+  it("is the phone that created the game, also while it is offline", async () => {
+    const { code, host, players } = await dealt(3);
+    host.socket.close();
+    await allSee(players.slice(1), (v) => v.hostOnline === false && v.online === 2, "host offline");
+    assert.ok(
+      players.slice(1).every((p) => p.view?.host === false),
+      "nobody else becomes host",
+    );
+    players[1].socket.emit("deal", 1);
+    await players[1].settle();
+    assert.equal(players[1].view?.round, 1, "nobody else can deal");
+    const back = await server.phone(host.id);
+    assert.deepEqual(await back.join(code), { ok: true });
+    await players[1].until((v) => v.hostOnline, "host back");
+    await back.until((v) => v.host && v.hostOnline, "back as the host");
   });
 
-  it("pages from before rounds were sent still move on", async () => {
-    const { players } = await dealt(3);
-    for (const p of players) p.socket.emit("ready", true);
-    await onRound(players, 2);
+  it("ends the game for everyone by leaving", async () => {
+    const { code, host, players } = await dealt(4);
+    await host.leave(code);
+    assert.deepEqual(await Promise.all(players.slice(1).map((p) => p.untilEnded())), [code, code, code]);
+    const p = await server.phone();
+    assert.deepEqual(await p.join(code), { ok: false, error: "not_found" });
   });
 
-  it("someone who joins mid-round sits out, holds the next round, then gets a card", async () => {
-    const { code, players } = await dealt(3);
-    const late = await server.phone();
-    await late.join(code);
-    await late.until((v) => v.round === 1, "late joiner sees round 1");
-    assert.equal(late.view?.card, null, "no card this round");
-    for (const p of players) p.socket.emit("ready", true);
-    // Seeing 3 ready (and not round 2) means the last of those taps didn't deal.
-    await allSee(players, (v) => v.ready === 3 && v.players === 4, "3 of 4 ready");
-    assert.equal(players[0].view?.round, 1, "waits for the late joiner");
-    late.socket.emit("ready", true);
-    await onRound([...players, late], 2);
-    assert.ok(late.view?.card, "late joiner has a card");
+  it("closes the other phones' connections too, so pages from before find out the game has ended", async () => {
+    const { code, host, players } = await lobby(3);
+    const others = players.slice(1).map(closed);
+    await host.leave(code); // its own connection stays open to answer
+    assert.deepEqual(await Promise.all(others), ["transport close", "transport close"]);
+    assert.equal(host.socket.connected, true);
+  });
+
+  it("ends the game for everyone by staying offline past the timeout", async () => {
+    const quick = await startTestServer({ offlineRemoveMs: 200 });
+    try {
+      const { code, host, players } = await lobby(3, CLASSIC, quick);
+      host.socket.close();
+      await players[1].until((v) => v.hostOnline === false && v.players === 3, "host offline, still in the game");
+      assert.equal(await players[1].untilEnded(2000), code);
+    } finally {
+      await quick.close();
+    }
+  });
+
+  it("a player who leaves is out of the game, and it goes on", async () => {
+    const { code, host, players } = await dealt(4);
+    await players[3].leave(code);
+    await host.until((v) => v.players === 3 && v.online === 3, "gone, not just offline");
+    assert.equal(players[1].ended, null);
+    await nextRound(host, players.slice(0, 3));
   });
 });
 
@@ -292,17 +359,15 @@ describe("connection drops", () => {
     await players[0].until((v) => v.online === 4, "back online");
   });
 
-  it("a phone that reconnects is back in its seat before the taps it sent meanwhile are read", async () => {
-    const { code, players } = await dealt(3);
-    const [a, b, c] = players;
-    c.socket.close();
-    await a.until((v) => v.online === 2, "one offline");
+  it("a phone that reconnects is back in its seat before what it sent meanwhile is read", async () => {
+    const { code, host, players } = await dealt(3);
+    const [, a, b] = players;
+    host.socket.close();
+    await a.until((v) => v.online === 2, "host offline");
     // Like the page: it names its seat when connecting, and a tap made while the connection was down
     // is sent as soon as it connects, before the page's join.
-    const back = connect(server.url, { transports: ["websocket"], forceNew: true, reconnection: false, auth: { player: c.id, code } });
-    back.emit("ready", true, 1);
-    a.socket.emit("ready", true, 1);
-    b.socket.emit("ready", true, 1);
+    const back = connect(server.url, { transports: ["websocket"], forceNew: true, reconnection: false, auth: { player: host.id, code } });
+    back.emit("deal", 1);
     await onRound([a, b], 2);
     back.close();
   });
@@ -318,28 +383,6 @@ describe("connection drops", () => {
     assert.equal(players[0].view?.players, 3, "nobody was added");
   });
 
-  it("an offline phone holds the round; ready players can choose not to wait", async () => {
-    const { players } = await dealt(5);
-    const [gone, ...here] = players.slice().reverse();
-    gone.socket.close();
-    await allSee(here, (v) => v.online === 4, "one offline");
-
-    here[0].socket.emit("skip"); // not everyone online is ready yet
-    for (const p of here.slice(0, 3)) p.socket.emit("ready", true);
-    await allSee(here, (v) => v.ready === 3, "3 ready");
-    here[0].socket.emit("skip");
-    await here[0].settle();
-    assert.equal(here[0].view?.round, 1, "can't skip while an online player isn't ready");
-    assert.equal(here[0].view?.skippable, 0);
-
-    here[3].socket.emit("ready", true);
-    await allSee(here, (v) => v.skippable === 1, "offer to skip 1");
-    assert.equal(here[0].view?.round, 1, "still waiting for the offline phone");
-    here[0].socket.emit("skip");
-    await onRound(here, 2);
-    assert.ok(here.every((p) => p.view?.card), "the 4 online got cards");
-  });
-
   it("removes a phone that stays offline past the timeout", async () => {
     const quick = await startTestServer({ offlineRemoveMs: 200 });
     try {
@@ -350,16 +393,6 @@ describe("connection drops", () => {
     } finally {
       await quick.close();
     }
-  });
-
-  it("leaving: the next player becomes host, and the room closes when everyone has left", async () => {
-    const { code, players } = await lobby(3);
-    await players[0].leave(code);
-    await players[1].until((v) => v.players === 2 && v.host, "second player is host");
-    await players[1].leave(code);
-    await players[2].leave(code);
-    const p = await server.phone();
-    assert.deepEqual(await p.join(code), { ok: false, error: "not_found" });
   });
 
   it("leaving works from a new connection, as when the phone was reconnecting", async () => {
@@ -401,27 +434,25 @@ describe("connection drops", () => {
 
   it("a connection that takes another seat gives up the old one, leaving no ghost behind", async () => {
     const { code, players } = await lobby(3);
-    const host = players[0];
-    const other = await host.create(CLASSIC); // same connection, new room
-    assert.ok(other.ok);
-    await players[1].until((v) => v.players === 2, "the host left the first room at once");
-    const loner = await server.phone();
-    const first = await loner.create(CLASSIC);
-    assert.ok(first.ok);
-    assert.deepEqual(await loner.join(code), { ok: true });
+    const other = await lobby(1);
+    assert.deepEqual(await players[2].join(other.code), { ok: true }); // same connection, another game
+    await players[0].until((v) => v.players === 2, "it left the first game at once");
+    // The host doing the same ends its first game.
+    assert.ok((await players[0].create(CLASSIC)).ok);
+    assert.equal(await players[1].untilEnded(), code);
     const probe = await server.phone();
-    assert.deepEqual(await probe.join(first.code), { ok: false, error: "not_found" }, "the empty room is gone");
+    assert.deepEqual(await probe.join(code), { ok: false, error: "not_found" }, "the game is gone");
   });
 });
 
 describe("room limit", () => {
   it("one connection holds one player: switching ids inside a room keeps the room", async () => {
-    const { code, players } = await lobby(1);
-    const raw = players[0].socket;
+    const { code, players } = await lobby(2);
+    const raw = players[1].socket;
     for (let i = 0; i < 40; i++) await raw.emitWithAck("join", { player: `switching-id-${i}`, code });
     const friend = await server.phone();
     assert.deepEqual(await friend.join(code), { ok: true });
-    await friend.until((v) => v.players === 2, "the room has the friend and the last id only");
+    await friend.until((v) => v.players === 3, "the room has the host, the friend and the last id only");
   });
 
   it("at the limit, the oldest game nobody is connected to makes room for a new one", async () => {
@@ -464,7 +495,8 @@ describe("robustness", () => {
     raw.emit("join", { player: p.id, code: { $ne: "" } }, () => {});
     raw.emit("ready", "yes");
     raw.emit("deal", { round: 99 });
-    raw.emit("skip");
+    raw.emit("deal", "0");
+    raw.emit("skip"); // gone: ignored
     raw.emit("leave");
     raw.emit("leave", { player: 7, code: null }, "not a function");
     raw.emit("ready", true, "1");

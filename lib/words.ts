@@ -1,6 +1,6 @@
 // Word list. Each entry is a pair of similar words: [word A, word B].
 // Each word is [English, Mongolian].
-// Classic mode uses one word of the pair; Undercover and Hint modes give the impostor the other one.
+// Classic mode uses one word of the pair; Undercover gives the impostor the other one.
 // Keep words short, common and easy. Avoid repeating an English word across categories.
 
 export type Word = readonly [en: string, mn: string];
