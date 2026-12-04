@@ -31,7 +31,7 @@ const test = base.extend<{ phones: Phones }>({
 // The start page: Ominigames' list of games, each a button that opens its settings.
 const home = (page: Page) => page.getByRole("heading", { level: 1, name: "Ominigames" });
 const impostor = (page: Page) => page.getByRole("button", { name: /^Impostor/ });
-const wolves = (page: Page) => page.getByRole("button", { name: /^Wolves/ });
+const wolves = (page: Page) => page.getByRole("button", { name: /^Werewolf/ });
 
 async function createGame(host: Page) {
   await impostor(host).click();
@@ -254,9 +254,9 @@ test("languages: only English and Mongolian, and the choice is remembered", asyn
   const langs = page.getByRole("group", { name: "Language" }).getByRole("button");
   await expect(langs).toHaveText(["EN", "МН"]);
   await langs.nth(1).click();
-  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Чоно"]);
+  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Хүн чоно"]);
   await page.reload();
-  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Чоно"]);
+  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Хүн чоно"]);
   expect(p.errors).toEqual([]);
 });
 
@@ -306,9 +306,9 @@ test("says so when the game server can't be reached", async ({ phones: p }) => {
 test("the start page lists the games, and each remembers its settings", async ({ phones: p }) => {
   const page = await p.open();
   await expect(home(page)).toBeVisible();
-  await expect(page.locator(".game b")).toHaveText(["Impostor", "Wolves"]);
+  await expect(page.locator(".game b")).toHaveText(["Impostor", "Werewolf"]);
   await wolves(page).click();
-  await expect(page.locator(".brand")).toHaveText("Wolves");
+  await expect(page.locator(".brand")).toHaveText("Werewolf");
   await expect(page.getByRole("button", { name: "The app" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Me", exact: true }).click();
   await expect(page.getByText("You read out the calls")).toBeVisible();
@@ -325,14 +325,14 @@ test("the start page lists the games, and each remembers its settings", async ({
   expect(p.errors).toEqual([]);
 });
 
-// ---- Wolves
+// ---- Werewolf (Wolves in the code)
 
 type Seat = { page: Page; name: string };
 
 // The row for this player among the choices. Rows also list who chose them, so by the name a row starts with.
 const choice = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}( |$)`) });
 
-// A Wolves game: the host creates it, and friends join by its link and enter their names.
+// A Werewolf game: the host creates it, and friends join by its link and enter their names.
 async function wolvesGame(p: Phones, names: string[], mayor: "The app" | "Me") {
   const host = await p.open();
   await wolves(host).click();
@@ -363,11 +363,11 @@ async function lookAtCards(players: Seat[]) {
     await expect(seat.page.locator(".front .roleArt")).toBeVisible();
     roles[(await name.getAttribute("aria-label"))!] = seat;
   }
-  expect(Object.keys(roles).sort()).toEqual(["Seer", "Villager", "Witch", "Wolf"]);
-  return { wolf: roles.Wolf, seer: roles.Seer, witch: roles.Witch, villager: roles.Villager };
+  expect(Object.keys(roles).sort()).toEqual(["Seer", "Villager", "Werewolf", "Witch"]);
+  return { wolf: roles.Werewolf, seer: roles.Seer, witch: roles.Witch, villager: roles.Villager };
 }
 
-test("Wolves: a whole game, with the host as the mayor", async ({ phones: p, request }) => {
+test("Werewolf: a whole game, with the host as the mayor", async ({ phones: p, request }) => {
   await needsServerVersion(request, 5);
   const { host, players } = await wolvesGame(p, ["Ariun", "Bold", "Chimeg", "Dorj"], "Me");
   await expect(host.getByLabel("Your name")).toHaveCount(0); // the mayor doesn't play
@@ -375,7 +375,7 @@ test("Wolves: a whole game, with the host as the mayor", async ({ phones: p, req
   const { wolf, seer, witch, villager } = await lookAtCards(players);
   const everyone = [host, ...players.map((x) => x.page)];
   // The mayor sees every role; nobody else does.
-  await expect(host.locator(".roster li", { hasText: wolf.name })).toContainText("Wolf");
+  await expect(host.locator(".roster li", { hasText: wolf.name })).toContainText("Werewolf");
   await expect(host.locator(".roster li", { hasText: seer.name })).toContainText("Seer");
   await host.getByRole("button", { name: "Start the night" }).click();
 
@@ -384,22 +384,22 @@ test("Wolves: a whole game, with the host as the mayor", async ({ phones: p, req
   for (const x of players) await expect(x.page.locator(".sleep")).toBeVisible();
   await expect(wolf.page.locator("body")).toHaveClass(/night/);
   await host.getByRole("button", { name: "Next" }).click();
-  await expect(host.locator(".say")).toContainText("Wolves, wake up");
+  await expect(host.locator(".say")).toContainText("Werewolves, wake up");
   await choice(wolf.page, villager.name).click();
   await expect(host.locator(".roster li", { hasText: wolf.name }).first()).toContainText(`→ ${villager.name}`);
   await expect(seer.page.locator(".sleep")).toBeVisible();
   await host.getByRole("button", { name: "Next" }).click();
-  await expect(host.locator(".say")).toHaveText(/Wolves, sleep\. Seer, wake up/);
+  await expect(host.locator(".say")).toHaveText(/Werewolves, sleep\. Seer, wake up/);
   await expect(wolf.page.locator(".sleep")).toBeVisible();
   await choice(seer.page, wolf.name).click();
   await seer.page.getByRole("button", { name: `Check ${wolf.name}` }).click();
-  await expect(seer.page.locator(".check")).toHaveText(`${wolf.name} is a wolf!`);
-  await expect(host.locator(".check")).toHaveText(`${wolf.name} is a wolf!`);
+  await expect(seer.page.locator(".check")).toHaveText(`${wolf.name} is a werewolf!`);
+  await expect(host.locator(".check")).toHaveText(`${wolf.name} is a werewolf!`);
   await host.getByRole("button", { name: "Next" }).click();
 
   // The witch sees the wolves' choice and saves them.
   await expect(host.locator(".say")).toHaveText(/Seer, sleep\. Witch, wake up/);
-  await expect(witch.page.locator(".news")).toHaveText(`The wolves chose ${villager.name}.`);
+  await expect(witch.page.locator(".news")).toHaveText(`The werewolves chose ${villager.name}.`);
   await witch.page.getByRole("button", { name: `Save ${villager.name}` }).click();
   await expect(host.getByText(`Saves ${villager.name}`)).toBeVisible();
   await witch.page.getByRole("button", { name: "Done", exact: true }).click();
@@ -412,9 +412,9 @@ test("Wolves: a whole game, with the host as the mayor", async ({ phones: p, req
   await expect(host.getByText(`Saved tonight: ${villager.name}`)).toBeVisible();
   await expect(villager.page.getByText("Saved tonight")).toHaveCount(0);
   await expect(wolf.page.locator("body")).not.toHaveClass(/night/);
-  await expect(seer.page.locator(".roster")).not.toContainText("Wolf"); // roles stay hidden by day
+  await expect(seer.page.locator(".roster")).not.toContainText("Werewolf"); // roles stay hidden by day
   await seer.page.getByRole("button", { name: "Tap to see your role" }).click();
-  await expect(seer.page.locator(".strip")).toContainText(`${wolf.name} is a wolf!`);
+  await expect(seer.page.locator(".strip")).toContainText(`${wolf.name} is a werewolf!`);
   await witch.page.getByRole("button", { name: "Tap to see your role" }).click();
   await expect(witch.page.locator(".strip")).toContainText("Potions left: poison");
   await host.getByRole("button", { name: "Start the vote" }).click();
@@ -428,14 +428,14 @@ test("Wolves: a whole game, with the host as the mayor", async ({ phones: p, req
   await wolf.page.getByRole("button", { name: "No one" }).click();
 
   for (const page of everyone) await expect(page.getByRole("heading", { name: "The village wins!" })).toBeVisible();
-  await expect(villager.page.locator(".roster li", { hasText: wolf.name })).toContainText("Wolf · voted out on day 1");
+  await expect(villager.page.locator(".roster li", { hasText: wolf.name })).toContainText("Werewolf · voted out on day 1");
   await host.getByRole("button", { name: "New game" }).click();
   for (const x of players) await expect(x.page.getByText("Waiting for the host to deal")).toBeVisible();
   await expect(host.locator(".roster li")).toHaveCount(4); // everyone keeps their name for the next game
   expect(p.errors).toEqual([]);
 });
 
-test("Wolves with the app as the mayor: a shared screen, and the night runs by itself", async ({ phones: p, request }) => {
+test("Werewolf with the app as the mayor: a shared screen, and the night runs by itself", async ({ phones: p, request }) => {
   await needsServerVersion(request, 5);
   const { host, players } = await wolvesGame(p, ["Erdene", "Gerel", "Khulan", "Nomin"], "The app");
   await host.getByRole("button", { name: "This is a shared screen (TV)" }).click();
@@ -450,7 +450,7 @@ test("Wolves with the app as the mayor: a shared screen, and the night runs by i
   // After a few seconds the app wakes the wolves: only the wolf's phone shows a choice, with a clock.
   await expect(wolf.page.getByText("Choose who to kill")).toBeVisible({ timeout: 15_000 });
   await expect(wolf.page.locator(".clock")).toHaveText(/^0:\d\d$/);
-  await expect(host.locator(".call")).toHaveText("The wolves are awake");
+  await expect(host.locator(".call")).toHaveText("The werewolves are awake");
   for (const x of [seer, witch, villager]) await expect(x.page.locator(".sleep")).toBeVisible();
   await expect(host.getByRole("button", { name: "Next" })).toHaveCount(0); // nobody hurries the app's night
   expect(p.errors).toEqual([]);

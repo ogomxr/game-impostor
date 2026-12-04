@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Ominigames — party games",
     short_name: "Ominigames",
-    description: "Party games for friends in one room, each on their own phone: Impostor, and Wolves.",
+    description: "Party games for friends in one room, each on their own phone: Impostor and Werewolf.",
     start_url: "/",
     display: "standalone",
     background_color: "#cf3a2b",
