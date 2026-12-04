@@ -1,18 +1,22 @@
-// Production settings. The pages (Vercel project "imposter") and the game server (backend/, Vercel
-// project "ominigames-server") must agree, or the live game can't connect even though every other
-// test passes.
+// Production settings. The pages (Vercel project "imposter") and the game server (its own repo and
+// Vercel project, omini-game-backend) must agree, or the live game can't connect even though every
+// other test passes. The game server's own settings are tested in its repo.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { originAllowed, originPatterns, SITES } from "../backend/src/origins";
-import { GAME_SERVER_URL, SITE_URL, gameServerFor, waitForGameServer } from "../lib/config";
+import { GAME_SERVER_URL, gameServerFor, waitForGameServer } from "../lib/config";
 
 const root = path.resolve(__dirname, "..");
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+// Where omini-game-backend is checked out: next to this repo (CI clones it there too).
+const backend = path.resolve(root, process.env.GAME_SERVER_DIR ?? "../omini-game-backend");
 
 describe("game server address built into the pages", () => {
+  it("is a Vercel project's address", () => {
+    assert.match(GAME_SERVER_URL, /^https:\/\/[a-z0-9-]+\.vercel\.app$/);
+  });
+
   it("is the game server's Vercel project on Vercel, and port 8787 of the pages' own address elsewhere", () => {
     assert.equal(gameServerFor({ VERCEL: "1" }), GAME_SERVER_URL);
     assert.equal(gameServerFor({ VERCEL: "1", NEXT_PUBLIC_GAME_SERVER_URL: "" }), GAME_SERVER_URL, "left blank on Vercel");
@@ -40,26 +44,15 @@ describe("game server address built into the pages", () => {
   });
 });
 
-describe("the game server's Vercel project (backend/)", () => {
-  const vercel = JSON.parse(read("backend/vercel.json"));
+describe("the files shared with the game server", () => {
+  // CI always has the game server; on a computer without it next to this repo, this is skipped.
+  const skip = !process.env.CI && !existsSync(backend) ? `no omini-game-backend at ${backend}` : false;
 
-  it("is at the address the pages use", () => {
-    assert.match(GAME_SERVER_URL, /^https:\/\/[a-z0-9-]+\.vercel\.app$/, "a Vercel project's address");
-  });
-
-  it("sends every address to its one function, api/server.ts", () => {
-    assert.deepEqual(vercel.rewrites, [{ source: "/(.*)", destination: "/api/server" }]);
-    assert.equal(vercel.framework, null, "no framework: just the function");
-    assert.match(read("backend/api/server.ts"), /export default server;/);
-  });
-
-  it("lets the site's pages connect", () => {
-    const patterns = originPatterns(SITES); // throws, as the server would on starting, if an entry isn't a site address
-    assert.ok(originAllowed(SITE_URL, patterns), `SITES should include ${SITE_URL}`);
-  });
-
-  it("has every package it uses as a dependency (Vercel installs them for the function)", () => {
-    const pkg = JSON.parse(read("backend/package.json"));
-    for (const name of ["hono", "@hono/node-server", "ws", "ioredis"]) assert.ok(pkg.dependencies[name], name);
+  it("are the same in omini-game-backend's shared/ as in lib/", { skip }, () => {
+    for (const file of ["protocol.ts", "engine.ts", "wolves.ts", "words.ts"]) {
+      const ours = readFileSync(path.join(root, "lib", file), "utf8");
+      const theirs = readFileSync(path.join(backend, "shared", file), "utf8");
+      assert.ok(ours === theirs, `lib/${file} differs from omini-game-backend's shared/${file}: run npm run sync-shared there, and push it first`);
+    }
   });
 });

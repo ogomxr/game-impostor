@@ -1,4 +1,5 @@
-// Wolves: the rules (lib/wolves.ts). Games played on the game server are tested in backend/test/wolves.test.ts.
+// Wolves: the rules (lib/wolves.ts). Games played on the game server are tested in
+// omini-game-backend (test/wolves.test.ts).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

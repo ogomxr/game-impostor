@@ -1,4 +1,4 @@
-// Messages between the phones and the game server (backend/). Shared by both sides.
+// Messages between the phones and the game server (ogomxr/omini-game-backend). Shared by both sides.
 // The pages and the game server (two Vercel projects) deploy separately, and phones keep old pages open
 // all evening, so old pages meet a new server and the other way round: only ever add to these messages.
 
@@ -12,7 +12,7 @@ import type { WitchMove, WolvesSettings, WolvesView } from "./wolves";
 //   3  game codes are 4 digits; no card says who goes first
 //   4  a second game, Thieves & Police; every view says which game it is
 //   5  Thieves & Police becomes Wolves (lib/wolves.ts), with a witch and a hunter
-//   6  the game server moves from socket.io on Render to Hono with WebSockets on Vercel (backend/)
+//   6  the game server moves from socket.io on Render to Hono with WebSockets on Vercel
 export const GAME_VERSION = 6;
 
 // The games. Impostor is the first one: pages and servers from before only know it.
@@ -53,7 +53,7 @@ export type RoomView = {
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: RoomError };
 
-// ---- How phones talk to the game server (backend/: Hono on Vercel, the games in Redis)
+// ---- How phones talk to the game server (omini-game-backend: Hono on Vercel, the games in Redis)
 //
 //   POST /games                    a new game: CreateGame, answered with Result<{ code }>
 //   GET  /games/:code  (WebSocket) the game itself, ?player=…&can=impostor,wolves: connecting puts the

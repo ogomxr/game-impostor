@@ -65,9 +65,13 @@ The roles and rules follow the classic party games Werewolf (Loups-garous de Thi
 
 ## How it works
 
-The game server (`backend/`) is a [Hono](https://hono.dev) app with WebSockets. In production the pages and the game server are two Vercel projects (see Deploy; both addresses are in `lib/config.ts`). Each phone in a game keeps a WebSocket open. The server deals the cards and runs the clock. It sends each phone only what that phone may know: its own card or role, and the night's choices only to the role that makes them.
+This repo is the pages. The game server is its own repo, [omini-game-backend](https://github.com/ogomxr/omini-game-backend): a [Hono](https://hono.dev) app with WebSockets, with the games in Redis. Both run on Vercel, as two projects (see Deploy; both addresses are in `lib/config.ts`).
 
-Vercel may run several copies of the game server at once, and a game's phones can be connected to different ones. So every game is kept in Redis (Upstash, from Vercel's Marketplace): a copy changes a game only if nobody changed it first (else it tries again on the latest version), and Redis tells every copy with phones in that game, which sends its phones their new views (`backend/src/store.ts`, `backend/src/rooms.ts`). Vercel ends each WebSocket after 5 minutes, so a page opens a new one every 4½ minutes and switches to it without a gap.
+- **Phones:** each phone in a game keeps a WebSocket open. The server deals the cards and runs the clock.
+- **What each phone sees:** only what that phone may know: its own card or role, and the night's choices only to the role that makes them.
+- **5-minute limit:** Vercel ends each WebSocket after 5 minutes, so a page opens a new one every 4½ minutes and switches to it without a gap (`components/useRoom.ts`).
+
+The messages between phones and server, and both games' rules, are in `lib/` (`protocol.ts`, `engine.ts`, `words.ts`, `wolves.ts`). The game server keeps an identical copy in its `shared/` folder.
 
 - **Phones that lock or lose signal** keep their place and their card, and rejoin when the screen comes back on. A round dealt while a phone is offline goes to the others (the host sees how many are offline before tapping **Next round**). A phone offline for 15 minutes is taken out of the game; in Werewolf, that player is out.
 - **The host** is the phone that created the game. Only the host deals, so nobody can while the host is offline, and the others see that. When the host ends the game, or stays offline for 15 minutes, every phone goes back to the start screen.
@@ -86,13 +90,25 @@ npm install
 npm run dev
 ```
 
-This starts the pages on http://localhost:3000 and the game server on port 8787, with the games in memory (the first time, it also installs `backend/`'s packages). To join from your phone, use the "On your Wi-Fi" address it prints, for example `http://192.168.1.20:3000`. Your phone must be on the same Wi-Fi. Both reload when you edit them. To keep the games in a local Redis instead, as on Vercel: `docker run -p 6379:6379 redis`, then `REDIS_URL=redis://localhost:6379 npm run dev`.
+The game server must be next to this folder. Clone it once:
+
+```bash
+git clone git@github.com:ogomxr/omini-game-backend.git ../omini-game-backend
+```
+
+`npm run dev` then starts:
+- the pages on http://localhost:3000
+- the game server on port 8787, with the games in memory (the first time, it also installs the server's packages)
+
+Both reload when you edit them. To put the server somewhere else, set `GAME_SERVER_DIR`.
+
+To join from your phone, use the "On your Wi-Fi" address it prints, for example `http://192.168.1.20:3000`. Your phone must be on the same Wi-Fi.
 
 ## Tests
 
 ```bash
-npm test                # rules, word list, translations, production settings, and the game server with fake phones (a few seconds)
-npm run test:e2e        # real browsers play full games against a production build and the game server (about a minute)
+npm test                # rules, word list, translations, production settings (a few seconds)
+npm run test:e2e        # real browsers play full games against a production build and the game server next to this folder (about a minute)
 npm run check           # type check + all of the above: run this before pushing
 npm run test:live       # the browser tests against the live site and its game server
 ```
@@ -103,38 +119,42 @@ The first time, install the test browser: `npx playwright install chromium`.
 - `test/wolves.test.ts`: Werewolf's rules: how many werewolves, the roles dealt, the night's turns, the werewolves' choice, the vote, who wins, names, settings.
 - `test/address.test.ts`: the site's addresses: each game's own page, a game being played at its game's name and code or at its code alone, and anything else being no page.
 - `test/shows.test.ts`: both games' rules as players learn them. Every beat of the animated rules has its caption in both languages (and in Werewolf one for each mayor where they differ), no longer than 100 characters as they are read aloud. In Werewolf, each role has its rules and its scene, the mayor's calls are the game's own lines, a game's show leaves out the roles it doesn't have, and the pictures of who wins agree with the game's rule. In Impostor, the show's words are a pair from the word list that no clue gives away, the one caught has the most votes, who wins follows the guess, and the cards are the game's own for each mode.
-- `test/config.test.ts`: the production settings agree: the game server address built into the pages is a Vercel project's, the game server's Vercel settings send every address to its function, it accepts the site's pages, and a production build of the pages waits for its game server.
-- `backend/test/rooms.test.ts`: the game server over real WebSockets, with fake phones spread over two copies of the server sharing one store, as on Vercel. It covers making and joining games, dealing, both modes, the host's next round, late joiners and offline players, the host ending the game (by leaving, by staying offline, or never connecting), dropped and reconnecting phones, a phone in two tabs, leaving (also without a connection, and more than once), malformed messages, and which sites may connect. It also checks that no phone receives another player's card.
-- `backend/test/wolves.test.ts`: Werewolf games played on the game server with a fast clock: names, dealing, what each phone may know, a whole night and day with the host as the mayor, the doctor's and the witch's rules, the hunter's shot (at night, after a vote, out of time, or leaving first), ties and "no one", choices that don't count, leaving, joining mid-game, reconnecting, and the app running the night by itself without giving away who is still in.
-- The `backend/` tests keep the games in memory, or in Redis when `REDIS_URL` is set (`REDIS_URL=redis://localhost:6379 npm --prefix backend test`).
+- `test/config.test.ts`: the production settings agree. It checks that:
+  - the game server address built into the pages is a Vercel project's
+  - a production build of the pages waits for its game server
+  - the files in `lib/` that the game server shares are the same in omini-game-backend's `shared/` (skipped if that folder isn't next to this one; never skipped in CI)
+- The game server's own tests, with fake phones over real WebSockets, are in omini-game-backend.
 - `e2e/game.spec.ts`: browser "phones" play through real games: the start page's list of games and their saved settings, each game's own page (with Back and Forward, its title, and addresses that are no page), a game's address naming its game, joining, the host dealing every round, leaving, the host ending the game, game addresses, reloads, a game that has ended, small screens, modes, languages, 4-digit codes, wrong codes and an unreachable server. In Werewolf they check that every card's name is as long as any other, play a whole game with the host as the mayor (the witch saves the werewolves' choice, after reading what her role does and watching its scene), start one with the app as the mayor on a shared screen, and play through the animated rules' chapters and their sound button. Impostor's animated rules play from its page and its lobby: the clues, who wins after the guess or a wrong vote, and Undercover's card. Speech is silent in these tests. The first two tests check that the pages connect to the game server address built into them, and that the server answers, can reach its games, and accepts the site's pages.
 
-GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`), the game server's tests also with Redis. After every push to `main`, `.github/workflows/live.yml` waits for Vercel's deploys, then plays games on the live site (`npm run test:live`). If that fails, GitHub emails you.
+GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`), against omini-game-backend's `main`. After every push to `main`, `.github/workflows/live.yml` waits for Vercel's deploys, then plays games on the live site (`npm run test:live`). If that fails, GitHub emails you.
 
-The game server says which version of the game it plays at `/version` (`GAME_VERSION` in `lib/protocol.ts`). When you change how the game server plays, raise `GAME_VERSION`: a production build of the pages then waits until the live game server plays it (see Deploy), and the live tests a game server can't pass yet are skipped.
+The game server says which version of the game it plays at `/version` (`GAME_VERSION` in `lib/protocol.ts`). When you change how the game server plays, raise `GAME_VERSION`.
+- A production build of the pages then waits until the live game server plays it (see Deploy).
+- The live tests a game server can't pass yet are skipped.
+
+**Changing a shared file** (`lib/protocol.ts`, `engine.ts`, `words.ts`, `wolves.ts`):
+1. Change it here.
+2. Run `npm run sync-shared` in omini-game-backend.
+3. Push omini-game-backend first, then this repo.
 
 ## Deploy
 
-The pages and the game server are two **Vercel** projects built from this repo. Both addresses are in `lib/config.ts`:
+The pages and the game server are two **Vercel** projects. Both addresses are in `lib/config.ts`:
 
-- site: `https://ominigames.vercel.app` (Vercel project "imposter", the repo's root)
-- game server: `https://ominigames-server.vercel.app` (Vercel project "ominigames-server", the `backend/` folder)
+- site: `https://ominigames.vercel.app` (Vercel project "imposter", this repo)
+- game server: `https://omini-game-backend.vercel.app` (Vercel project "omini-game-backend", from the [omini-game-backend](https://github.com/ogomxr/omini-game-backend) repo; its README says how to create it)
 
-**Once: create the game server's project.**
+If the game server's project gets another address, put it in `GAME_SERVER_URL` in `lib/config.ts` and push. To try a different server without changing code, set `NEXT_PUBLIC_GAME_SERVER_URL` in the pages' project and redeploy.
 
-1. In [Vercel](https://vercel.com/new), import this repo again as a new project. Name it `ominigames-server`, set **Root Directory** to `backend`, leave **Framework Preset** on Other, and deploy. `backend/vercel.json` sends every address to its one function, `backend/api/server.ts`, in Seoul (`icn1`), the region closest to Mongolia.
-2. In that project, open **Storage**, create an **Upstash Redis** database (pick the region closest to Seoul), and connect it to the project. Vercel adds its address to the project's environment variables (`REDIS_URL` or `KV_URL`).
-3. Redeploy the project (**Deployments → … → Redeploy**), then open https://ominigames-server.vercel.app/healthz. It should say `ok`.
+The game server only accepts pages from the sites in its `SITES` list (its `src/origins.ts`): this site and its Vercel preview builds. If you add a custom domain, add it there and to `SITE_URL`.
 
-If Vercel gives the project another address (because the name was taken), put that address in `GAME_SERVER_URL` in `lib/config.ts` and push. To try a different server without changing code, set `NEXT_PUBLIC_GAME_SERVER_URL` in the pages' project and redeploy.
+**Pushes to `main` go live:** Vercel deploys the pages.
+- A production build waits up to 10 minutes until the game server is running and plays the pages' version of the game.
+- If it isn't, the build fails, so the last good site stays up rather than pages no game server can play. Redeploy the pages once the game server is up.
 
-The server only accepts pages from the sites in `SITES` (`backend/src/origins.ts`): the site and its Vercel preview builds. (Two Vercel projects deploy the pages, so it lists the second one's address too. If you delete one, remove its entries.) If you add a custom domain, add it there and to `SITE_URL`. `ALLOWED_ORIGINS` in the game server's project overrides the list.
-
-Pushes to `main` then go live: Vercel deploys both projects. A production build of the pages waits until the game server is running and plays the pages' version of the game (up to 10 minutes) and fails otherwise, so the last good site stays up rather than pages no game server can play; redeploy the pages once the game server is up. Games in progress carry on through a deploy: phones connected to the old game server stay on it until their connection is renewed, and the games are in Redis. https://ominigames-server.vercel.app/version shows which version and commit the live game server runs.
-
-**If the live game doesn't connect.** Open https://ominigames-server.vercel.app/healthz: if it doesn't say `ok`, it says why (no Redis database connected, or it can't be reached), or the project isn't deployed (see its **Deployments** and **Logs** in Vercel). A site missing from `SITES` shows in the logs as "Refused a request from …". Then run `npm run test:live`: its first two tests say what's wrong (pages built for another server address, no game server, or the server refusing the site).
-
-**Limits.** Vercel's WebSockets are in beta. On the Hobby plan each lasts at most 5 minutes, which the pages handle by renewing theirs. Upstash's free database allows 500,000 commands a month: a game uses a few for each change, and a few every 15 seconds while phones are connected.
+**If the live game doesn't connect:**
+1. Open https://omini-game-backend.vercel.app/healthz. If it doesn't say `ok`, see omini-game-backend's README.
+2. Run `npm run test:live`. Its first two tests say what's wrong: pages built for another server address, no game server, or the server refusing the site.
 
 The QR code always uses the address the site is opened on, so it keeps working with a custom domain.
 
@@ -143,8 +163,8 @@ The QR code always uses the address the site is opened on, so it keeps working w
 - Words: `lib/words.ts`. Each entry is a pair of similar words, each word as `[English, Mongolian]`. Undercover gives the impostor the other word in the pair.
 - Screen text in English and Mongolian: `lib/i18n.ts`, and Werewolf's own in `lib/i18n-wolves.ts` (also what the app says aloud at night). Werewolf's card drawings: `components/RoleArt.tsx`.
 - The rules as players learn them: the animated rules' captions (and Werewolf's role rules) in `lib/i18n-rules.ts`, one caption per beat; what each beat shows in `lib/wolves-show.ts` and `lib/impostor-show.ts`; the drawings in `components/WolvesShow.tsx` and `components/ImpostorShow.tsx`, played by `components/RulesShow.tsx` (timing, voice, chapters, full screen). The captions are read aloud, so keep them short.
-- Rules shared by phones and server: Impostor's in `lib/engine.ts` (impostor limits, what goes on a card), Werewolf's in `lib/wolves.ts` (how many werewolves, the roles dealt, the night's turns, the vote, who wins). A game as it is kept, and Impostor's dealing: `backend/src/game.ts`. A Werewolf game, its clock and what each phone sees: `backend/src/wolves.ts`. Messages between phones and server: `lib/protocol.ts`.
+- Rules shared by phones and server: Impostor's in `lib/engine.ts` (impostor limits, what goes on a card), Werewolf's in `lib/wolves.ts` (how many werewolves, the roles dealt, the night's turns, the vote, who wins). Messages between phones and server: `lib/protocol.ts`. After changing any of these, run `npm run sync-shared` in omini-game-backend. How the server keeps and runs a game is in omini-game-backend's `src/`.
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript. Game server: Hono on Node with `ws` WebSockets, Redis (ioredis), on Vercel Functions. Font: Rubik (self-hosted, includes Mongolian Cyrillic). QR codes: qrcode-generator. The night's calls: the browser's own speech (Web Speech API) and a chime made with Web Audio.
+Next.js 16 (App Router), React 19, TypeScript. Game server (omini-game-backend): Hono on Node with `ws` WebSockets, Redis (ioredis), on Vercel Functions. Font: Rubik (self-hosted, includes Mongolian Cyrillic). QR codes: qrcode-generator. The night's calls: the browser's own speech (Web Speech API) and a chime made with Web Audio.

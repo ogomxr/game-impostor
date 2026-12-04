@@ -1,10 +1,9 @@
-// Where the game runs in production. The pages are on Vercel. The game server (backend/) is its own
-// Vercel project, "ominigames-server", whose name gives its address. test/config.test.ts checks that
-// this file and backend/ agree.
+// Where the game runs in production. The pages are on Vercel. The game server is its own repo and
+// Vercel project, omini-game-backend, whose name gives its address.
 import { GAME_VERSION } from "./protocol";
 
 export const SITE_URL = "https://ominigames.vercel.app";
-export const GAME_SERVER_URL = "https://ominigames-server.vercel.app";
+export const GAME_SERVER_URL = "https://omini-game-backend.vercel.app";
 // During development the game server (npm run dev starts it) is on this port of the same computer.
 export const DEV_SERVER_PORT = 8787;
 

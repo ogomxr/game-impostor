@@ -95,7 +95,7 @@ test("the game server is running and accepts this site", async ({ request, baseU
     method: "OPTIONS",
     headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
   });
-  expect(preflight.status(), `the game server refused pages from ${origin}: check SITES in backend/src/origins.ts`).toBe(204);
+  expect(preflight.status(), `the game server refused pages from ${origin}: check SITES in omini-game-backend's src/origins.ts`).toBe(204);
   expect(preflight.headers()["access-control-allow-origin"]).toBe(origin);
   // The live check trusts /version to say when the live server is behind, so it must report this one.
   if (!deployed()) expect((await (await request.get(`${server}/version`)).json()).version).toBe(GAME_VERSION);

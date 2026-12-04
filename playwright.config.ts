@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
 import { GAME_SERVER_URL, SITE_URL } from "./lib/config";
 
 // Browser tests play real games against a production build of the pages, with the game server
-// (backend/) on its own address, as in production.
+// (omini-game-backend) on its own address, as in production.
 //   npm run test:e2e    the pages (next start) and the game server (games in memory), started here
+//                       from ../omini-game-backend, or GAME_SERVER_DIR
 //   npm run test:live   the live site and game server from lib/config.ts (run after each deploy
 //                       by .github/workflows/live.yml)
 // Any other deployment: E2E_BASE_URL=https://… E2E_SERVER_URL=https://… npm run test:e2e
@@ -14,6 +16,7 @@ const SERVER = 3124;
 const pagesURL = external ?? `http://localhost:${PAGES}`;
 const serverURL = process.env.E2E_SERVER_URL ?? (live ? GAME_SERVER_URL : `http://localhost:${SERVER}`);
 const ci = !!process.env.CI;
+const backend = path.resolve(__dirname, process.env.GAME_SERVER_DIR ?? "../omini-game-backend");
 
 export default defineConfig({
   testDir: "e2e",
@@ -41,7 +44,7 @@ export default defineConfig({
           timeout: 180_000,
         },
         {
-          command: "npm --prefix backend start",
+          command: `npm --prefix "${backend}" start`,
           url: `${serverURL}/healthz`,
           env: { PORT: String(SERVER), ALLOWED_ORIGINS: pagesURL, REDIS_URL: "" },
           reuseExistingServer: false,

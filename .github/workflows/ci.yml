@@ -1,5 +1,5 @@
-# Runs on every push and pull request. Vercel deploys the pages and the game server by itself; this
-# checks the same commit.
+# Runs on every push and pull request. Vercel deploys the pages by itself; this checks the same
+# commit, against the game server's main branch (ogomxr/omini-game-backend, which has its own CI).
 name: CI
 
 on:
@@ -11,30 +11,20 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      # Redis, as the game server uses on Vercel (Upstash).
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
     steps:
       - uses: actions/checkout@v4
+      - name: Get the game server, next to this repo as on a computer
+        run: git clone --depth 1 https://github.com/ogomxr/omini-game-backend.git ../omini-game-backend
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            backend/package-lock.json
       - run: npm ci
-      - run: npm ci --prefix backend
+      - run: npm ci --prefix ../omini-game-backend
       - name: Type check
         run: npm run typecheck
-      - name: Rules, settings and game server tests (games in memory)
+      - name: Rules, settings, and the files shared with the game server
         run: npm test
-      - name: Game server tests with the games in Redis, and on two copies of the server, as on Vercel
-        run: npm --prefix backend test
-        env:
-          REDIS_URL: redis://localhost:6379
       - name: Install browser
         run: npx playwright install --with-deps chromium
       - name: Browser tests against a production build and the game server

@@ -1,6 +1,6 @@
 "use client";
 
-// The connection to an online game: a WebSocket to the game server (backend/, on Vercel), open only
+// The connection to an online game: a WebSocket to the game server (omini-game-backend, on Vercel), open only
 // while this tab is in a game. The start page keeps none. The tab's player id, and the game it is in,
 // are kept in sessionStorage, so a reload or a dropped connection rejoins the same game with the same
 // card. The messages are in lib/protocol.ts.

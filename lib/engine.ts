@@ -1,4 +1,4 @@
-// Game rules shared by the browser and the game server. The server deals the cards (server/rooms.ts).
+// Game rules shared by the phones and the game server (ogomxr/omini-game-backend), which deals the cards.
 
 import { CATEGORIES, type Pair, type Word } from "./words";
 

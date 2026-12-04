@@ -1,14 +1,13 @@
 {
-  "name": "impostor-game",
+  "name": "omini-game-web",
   "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "next build",
     "start": "next start",
-    "dev:server": "npm --prefix backend run dev",
-    "typecheck": "tsc --noEmit && npm --prefix backend run typecheck",
-    "test": "tsx --test --test-reporter=spec \"test/**/*.test.ts\" && npm --prefix backend test",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-reporter=spec \"test/**/*.test.ts\"",
     "test:e2e": "playwright test",
     "test:live": "E2E_LIVE=1 playwright test",
     "check": "npm run typecheck && npm test && npm run test:e2e"

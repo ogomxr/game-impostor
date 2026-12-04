@@ -1,9 +1,10 @@
 // Wolves (Чоно): the rules, shared by the phones and the game server, which runs each game
-// (server/wolves.ts). A party game of the Mafia and Werewolf family. At night the village sleeps: the
-// wolves choose someone to kill, the seer checks one person, the doctor protects one, and the witch
-// can save the wolves' victim or poison someone, each once per game. By day everyone talks, nominates
-// suspects and votes one of them out. A hunter who dies takes someone with him. The village wins once
-// every wolf is out; the wolves win once they are as many as everyone else.
+// (src/wolves.ts in omini-game-backend). A party game of the Mafia and Werewolf family. At night
+// the village sleeps: the wolves choose someone to kill, the seer checks one person, the doctor
+// protects one, and the witch can save the wolves' victim or poison someone, each once per game. By
+// day everyone talks, nominates suspects and votes one of them out. A hunter who dies takes someone
+// with him. The village wins once every wolf is out; the wolves win once they are as many as
+// everyone else.
 
 import { shuffle } from "./engine";
 
@@ -128,7 +129,8 @@ export function cleanName(raw: unknown): string | null {
   return [...name].slice(0, NAME_MAX).join("").trim() || null;
 }
 
-// ---- What a phone receives (see server/wolves.ts). Only ever add to these: phones keep old pages open.
+// ---- What a phone receives (see src/wolves.ts in omini-game-backend). Only ever add to these:
+// phones keep old pages open.
 
 export type Out = "night" | "vote" | "shot" | "left";
 export type Player = {
