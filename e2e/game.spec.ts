@@ -430,6 +430,56 @@ test("Werewolf's animated rules: chapters, the mayor's calls, and who wins", asy
   expect(p.errors).toEqual([]);
 });
 
+test("Impostor's animated rules: on the game's page and in the lobby", async ({ phones: p }) => {
+  const page = await p.open();
+  await impostor(page).click();
+  await page.getByRole("button", { name: "Watch how to play" }).click();
+  const show = page.getByRole("dialog", { name: "Watch how to play" });
+  const caption = show.locator(".xCaption");
+  await expect(caption).toHaveText(/^Friends in one room, each on their own phone\. One of them is secretly the impostor/);
+  await expect(show.getByRole("button", { name: /^(The game|A round|Who wins|Modes)$/ })).toHaveCount(4);
+
+  // A round: one word each, going round the circle.
+  await show.getByRole("button", { name: "A round" }).click();
+  await expect(caption).toHaveText(/^Anyone starts/);
+  await expect(show.locator(".bubble")).toHaveText(["Cheese"]);
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(show.locator(".bubble")).toHaveText(["Cheese", "Italy", "Slice", "Oven"]);
+
+  // Who wins: a caught impostor's one guess decides. Voting out anyone else, the impostor wins.
+  await show.getByRole("button", { name: "Who wins" }).click();
+  await expect(caption).toHaveText(/^Caught! But the impostor gets one guess/);
+  await expect(show.locator(".xcard.impostor")).toHaveCount(1);
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(show.locator(".bubble")).toHaveText("Burger?");
+  await expect(show.locator(".banner")).toHaveText("Everyone else wins!");
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(show.locator(".bubble")).toHaveText("Pizza!");
+  await expect(show.locator(".banner")).toHaveText("The impostor wins!");
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(caption).toHaveText("Vote out the wrong person, and the impostor wins.");
+  await expect(show.locator(".banner")).toHaveText("The impostor wins!");
+
+  // The modes: in Undercover the impostor's card has a similar word.
+  await show.getByRole("button", { name: "Modes" }).click();
+  await expect(caption).toHaveText(/^Classic mode/);
+  await page.keyboard.press("ArrowRight");
+  await expect(caption).toHaveText(/^Undercover mode/);
+  await expect(show.locator(".xcard.alt")).toHaveText("Burger");
+  await page.keyboard.press("Escape");
+  await expect(show).toHaveCount(0);
+
+  // In the lobby, while friends join.
+  await page.getByRole("button", { name: "Create game" }).click();
+  await expect(page.locator(".codebox .code")).toHaveText(/^\d{4}$/);
+  await page.getByRole("button", { name: "Watch how to play" }).click();
+  await expect(caption).toHaveText(/^Friends in one room/);
+  await show.getByRole("button", { name: "Close" }).click();
+  await expect(show).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Deal the cards" })).toBeVisible();
+  expect(p.errors).toEqual([]);
+});
+
 type Seat = { page: Page; name: string };
 
 // The row for this player among the choices. Rows also list who chose them, so by the name a row starts with.

@@ -1,9 +1,10 @@
-// Werewolf's rules: what each role does (the sheet behind "What does my role do?") and the animated
-// rules' captions (lib/explainer.ts has what each beat shows), in English and Mongolian. The captions
-// are also read aloud, so keep them short: one idea each, in plain words. Edit freely, but keep one
-// caption per beat.
+// The games' rules, in English and Mongolian: the animated rules' captions (lib/wolves-show.ts and
+// lib/impostor-show.ts have what each beat shows), and what each Werewolf role does (the sheet behind
+// "What does my role do?"). The captions are also read aloud, so keep them short: one idea each, in
+// plain words. Edit freely, but keep one caption per beat.
 
-import type { Chapter, SceneId } from "./explainer";
+import type { ImpostorChapter, ImpostorSceneId } from "./impostor-show";
+import type { Chapter, SceneId } from "./wolves-show";
 import type { Lang } from "./i18n";
 import type { Mayor, Role } from "./wolves";
 
@@ -31,6 +32,46 @@ const en = {
   chapters: { game: "The game", night: "Night", day: "Day", win: "Who wins", mayor: "The mayor" } as Record<Chapter, string>,
   tag: { wolf: "Werewolf!", ok: "Not a werewolf" },
   score: { wolves: "werewolves", others: "everyone else" },
+
+  // Impostor's animated rules: six friends, one secret word.
+  impostor: {
+    chapters: { game: "The game", round: "A round", win: "Who wins", modes: "Modes" } as Record<ImpostorChapter, string>,
+    word: "Pizza",
+    alt: "Burger", // the undercover impostor's word
+    clues: ["Cheese", "Italy", "Slice", "Oven", "Food", "Round", "Bun"], // one each, going round; then the undercover one's
+    wins: { players: "Everyone else wins!", impostor: "The impostor wins!" },
+    scenes: {
+      deal: [
+        "Friends in one room, each on their own phone. One of them is secretly the impostor.",
+        "Everyone gets a secret card. Only you see yours, and you can check it any time.",
+        "Every card has the same secret word, except the impostor's.",
+        "The impostor's card just says Impostor. They know that, but not the word.",
+      ],
+      clues: [
+        "Anyone starts. Going round the circle, each person says one word about the secret word.",
+        "Don't make it too obvious: the impostor is listening.",
+        "The impostor doesn't know the word, so they bluff: listen first, then blend in.",
+        "Talk it over. Whose word didn't quite fit?",
+      ],
+      vote: ["Then everyone votes for who they think the impostor is.", "The one with the most votes shows their card."],
+      caught: [
+        "Caught! But the impostor gets one guess at the secret word.",
+        "A wrong guess: everyone else wins!",
+        "A right guess: the impostor steals the win!",
+      ],
+      missed: [
+        "Vote out the wrong person, and the impostor wins.",
+        "So give clues clear enough to find the impostor, but not so clear they guess the word.",
+      ],
+      modes: [
+        "Classic mode: the impostor gets no word.",
+        "Undercover mode: the impostor gets a similar word, and doesn't know they're the impostor.",
+        "Their word is a little off, and so is their clue. The impostor could be you!",
+        "Play with 1 to 3 impostors. 2 need 5 or more players, 3 need 7 or more.",
+        "Then the host deals the next round: a new word, new cards.",
+      ],
+    } as Record<ImpostorSceneId, string[]>,
+  },
 
   team: { village: "Team: the village", wolves: "Team: the werewolves", traitor: "Team: the werewolves, in secret" },
   heads: { night: "At night", day: "By day", win: "You win when" },
@@ -181,6 +222,45 @@ const mn: RulesStrings = {
   chapters: { game: "Тоглоом", night: "Шөнө", day: "Өдөр", win: "Хэн ялах вэ", mayor: "Хотын дарга" },
   tag: { wolf: "Хүн чоно!", ok: "Хүн чоно биш" },
   score: { wolves: "хүн чоно", others: "бусад" },
+
+  impostor: {
+    chapters: { game: "Тоглоом", round: "Тойрог", win: "Хэн ялах вэ", modes: "Горим" },
+    word: "Пицца",
+    alt: "Бургер",
+    clues: ["Бяслаг", "Итали", "Зүсэм", "Зуух", "Хоол", "Дугуй", "Талх"],
+    wins: { players: "Бусад нь яллаа!", impostor: "Тагнуул яллаа!" },
+    scenes: {
+      deal: [
+        "Нэг өрөөнд цугласан найзууд, хүн бүр өөрийн утастай. Тэдний нэг нь нууцаар тагнуул.",
+        "Хүн бүр нууц карт авна. Өөрийнхөө картыг зөвхөн чи харна, хүссэн үедээ шалгаж болно.",
+        "Тагнуулаас бусад бүх хүний картад ижил нууц үг байна.",
+        "Тагнуулын картад зөвхөн «Тагнуул» гэж бичсэн. Тэр үүнийг мэднэ, харин үгийг мэдэхгүй.",
+      ],
+      clues: [
+        "Хэн ч эхэлж болно. Тойрч суугаад, хүн бүр нууц үгийн талаар нэг үг хэлнэ.",
+        "Хэт ил тод бүү хэл: тагнуул сонсож байгаа.",
+        "Тагнуул үгийг мэдэхгүй тул мэддэг дүр эсгэнэ: эхлээд сонсоод, бусадтай адилхан болно.",
+        "Ярилцаарай. Хэний үг таарахгүй байна вэ?",
+      ],
+      vote: ["Тэгээд хүн бүр тагнуул гэж бодсон хүндээ санал өгнө.", "Хамгийн олон санал авсан хүн картаа үзүүлнэ."],
+      caught: [
+        "Баригдлаа! Гэхдээ тагнуул нууц үгийг нэг удаа таах эрхтэй.",
+        "Буруу таавал: бусад нь ялна!",
+        "Зөв таавал: тагнуул ялалтыг булааж авна!",
+      ],
+      missed: [
+        "Буруу хүнийг хасвал тагнуул ялна.",
+        "Тиймээс тагнуулыг олохоор тодорхой, гэхдээ тэр үгийг таахааргүй сэжүүр өг.",
+      ],
+      modes: [
+        "Энгийн горим: тагнуул үг авахгүй.",
+        "Далд горим: тагнуул төстэй үг авна, өөрийгөө тагнуул гэдгийг мэдэхгүй.",
+        "Түүний үг арай өөр, сэжүүр нь ч гэсэн. Тагнуул нь чи байж ч магадгүй!",
+        "1-3 тагнуултай тоглож болно. 2 тагнуулд 5-аас дээш, 3 тагнуулд 7-оос дээш тоглогч хэрэгтэй.",
+        "Дараа нь хөтлөгч дараагийн тойргийн картыг тараана: шинэ үг, шинэ карт.",
+      ],
+    },
+  },
 
   team: { village: "Баг: хот", wolves: "Баг: хүн чононууд", traitor: "Баг: хүн чононууд, нууцаар" },
   heads: { night: "Шөнө", day: "Өдөр", win: "Ялах нөхцөл:" },

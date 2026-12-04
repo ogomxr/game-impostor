@@ -1,7 +1,7 @@
 "use client";
 
 // Speaking with the device's own voices (the Web Speech API): the app as mayor (useVoice.ts) and the
-// animated rules (Explainer.tsx).
+// animated rules (RulesShow.tsx).
 //
 // Browsers speak with the voices the device has. Mongolian voices are rare, so without one Mongolian
 // is read by a Russian voice, which reads Cyrillic closely enough (ө and ү as о and у). With neither,

@@ -1,4 +1,4 @@
-// Werewolf's animated rules (components/Explainer.tsx): what each scene shows, beat by beat. Only
+// Werewolf's animated rules (components/WolvesShow.tsx): what each scene shows, beat by beat. Only
 // data, so the tests can check that every beat has its caption in each language (lib/i18n-rules.ts).
 
 import type { Mayor, Role, Turn } from "./wolves";

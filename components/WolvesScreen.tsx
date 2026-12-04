@@ -29,7 +29,7 @@ import {
   type WolvesView,
 } from "@/lib/wolves";
 import { rulesStrings } from "@/lib/i18n-rules";
-import { Explainer } from "./Explainer";
+import { WolvesShow } from "./WolvesShow";
 import { primeSpeech } from "./speech";
 import { ConfirmEnd, Invite, Moon, Spinner } from "./Parts";
 import { Disguise, RoleArt } from "./RoleArt";
@@ -882,7 +882,7 @@ function Watch({ g }: { g: G }) {
       >
         {rulesStrings(g.lang).watch}
       </button>
-      {open && <Explainer lang={g.lang} mayor={g.v.settings.mayor} roles={gameRoles(g.v)} onClose={() => setOpen(false)} />}
+      {open && <WolvesShow lang={g.lang} mayor={g.v.settings.mayor} roles={gameRoles(g.v)} onClose={() => setOpen(false)} />}
     </div>
   );
 }

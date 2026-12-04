@@ -90,7 +90,7 @@ export function RoleArt({ role, className, bold = false }: { role: Role; classNa
   );
 }
 
-// The same drawing inside another picture (the animated rules, Explainer.tsx): `size` units wide,
+// The same drawing inside another picture (the animated rules, WolvesShow.tsx): `size` units wide,
 // centred on (x, y).
 export function RoleGlyph({ role, x = 0, y = 0, size }: { role: Role; x?: number; y?: number; size: number }) {
   return (

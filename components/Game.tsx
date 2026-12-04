@@ -10,7 +10,8 @@ import { HOME, JOIN, gamePath, isCode, placeAt, setupPath, type Place } from "@/
 import { LANGS, categoryName, strings, type Lang } from "@/lib/i18n";
 import { wolvesStrings } from "@/lib/i18n-wolves";
 import { rulesStrings } from "@/lib/i18n-rules";
-import { Explainer } from "./Explainer";
+import { ImpostorShow } from "./ImpostorShow";
+import { WolvesShow } from "./WolvesShow";
 import { primeSpeech } from "./speech";
 import { RoleArt } from "./RoleArt";
 import { RoomScreen } from "./RoomScreen";
@@ -39,7 +40,8 @@ function goTo(path: string, how: "push" | "replace") {
 
 export default function Game() {
   const room = useRoom();
-  const place: Place = placeAt(usePathname()) ?? { page: "home" };
+  const path = usePathname();
+  const place: Place = placeAt(path) ?? { page: "home" };
   const at = place.page === "game" ? place.code : null; // the game whose address this is
   const [restored, setRestored] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
@@ -48,11 +50,12 @@ export default function Game() {
   const [wolves, setWolves] = useState<WolvesSettings>(DEFAULT_SETTINGS); // Wolves'
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
-  const [watching, setWatching] = useState(false); // Werewolf's animated rules are open
+  const [watching, setWatching] = useState<string | null>(null); // the page whose game's animated rules are open
   // At a game's address, or in a game on its way to or from one (just created, or just left with Back).
   const inGame = at !== null || room.code !== null || room.creating;
 
   useWakeLock(inGame);
+  useEffect(() => setWatching(null), [path]); // leaving the page closes its show
 
   // Restore the settings.
   useEffect(() => {
@@ -201,6 +204,22 @@ export default function Game() {
       <button onClick={create}>{t.createGame}</button>
     </div>
   );
+  // "Watch how to play": the game's rules as a short animated show, read aloud.
+  const watchButton = (
+    <div className="stack">
+      <button
+        className="ghost watch"
+        onClick={() => {
+          primeSpeech(); // in the tap: phones speak only after one
+          setWatching(path);
+        }}
+      >
+        {rulesStrings(lang).watch}
+      </button>
+    </div>
+  );
+  const showing = watching === path;
+  const closeShow = () => setWatching(null);
 
   const back = <div className="top">{link(HOME, "btn link back", <>← {t.back}</>)}</div>;
 
@@ -249,24 +268,9 @@ export default function Game() {
           ))}
         </div>
         {createButton}
-        <div className="stack">
-          <button
-            className="ghost watch"
-            onClick={() => {
-              primeSpeech();
-              setWatching(true);
-            }}
-          >
-            {rulesStrings(lang).watch}
-          </button>
-        </div>
-        {watching && (
-          <Explainer
-            lang={lang}
-            mayor={wolves.mayor}
-            roles={["wolf", ...SPECIALS.filter((r) => wolves[r]), "villager"]}
-            onClose={() => setWatching(false)}
-          />
+        {watchButton}
+        {showing && (
+          <WolvesShow lang={lang} mayor={wolves.mayor} roles={["wolf", ...SPECIALS.filter((r) => wolves[r]), "villager"]} onClose={closeShow} />
         )}
         {howTo(tt.how)}
       </>
@@ -303,6 +307,8 @@ export default function Game() {
         </div>
         <p className="small mute">{t.modes[setup.mode][1]}</p>
         {createButton}
+        {watchButton}
+        {showing && <ImpostorShow lang={lang} onClose={closeShow} />}
         {howTo(t.how)}
       </>
     );

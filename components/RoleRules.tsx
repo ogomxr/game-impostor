@@ -1,7 +1,7 @@
 "use client";
 
 // "What does my role do?": a player's role, its team, what it does at night and by day, and when it
-// wins, with the animated rules (Explainer.tsx) of the role, or of who wins, a tap away. The role's
+// wins, with the animated rules (WolvesShow.tsx) of the role, or of who wins, a tap away. The role's
 // name is hidden among other letters, as on the card.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import type { Lang } from "@/lib/i18n";
 import { rulesStrings } from "@/lib/i18n-rules";
 import { wolvesStrings } from "@/lib/i18n-wolves";
 import type { Mayor, Role } from "@/lib/wolves";
-import { Explainer } from "./Explainer";
+import { WolvesShow } from "./WolvesShow";
 import { RoleArt } from "./RoleArt";
 
 type Props = {
@@ -75,7 +75,7 @@ export function RoleRules({ lang, role, name, mayor, roles, onClose }: Props) {
         </div>
       </dialog>
       {/* quiet: the room would hear this player's role */}
-      {watch && <Explainer lang={lang} mayor={mayor} roles={roles} start={watch} quiet onClose={() => setWatch(null)} />}
+      {watch && <WolvesShow lang={lang} mayor={mayor} roles={roles} start={watch} quiet onClose={() => setWatch(null)} />}
     </>
   );
 }

@@ -10,7 +10,10 @@ import { CATEGORIES } from "@/lib/words";
 import { MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
 import type { RoomView } from "@/lib/protocol";
 import { categoryName, wordText, type Lang, type Strings } from "@/lib/i18n";
+import { rulesStrings } from "@/lib/i18n-rules";
 import { ConfirmEnd, Invite, Loader, Spinner } from "./Parts";
+import { ImpostorShow } from "./ImpostorShow";
+import { primeSpeech } from "./speech";
 import { Mask, SecretCard } from "./SecretCard";
 import { WolvesScreen } from "./WolvesScreen";
 import type { useRoom } from "./useRoom";
@@ -87,7 +90,27 @@ function Lobby({ t, lang, room, v, banner, leave }: Part) {
         )}
         {v.online < MIN_PLAYERS && <p className="small mute center">{t.needThree}</p>}
       </div>
+      <Watch lang={lang} />
     </>
+  );
+}
+
+// "Watch how to play", in the lobby while everyone joins: before the cards, its voice gives nothing away.
+function Watch({ lang }: { lang: Lang }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="stack">
+      <button
+        className="ghost watch"
+        onClick={() => {
+          primeSpeech();
+          setOpen(true);
+        }}
+      >
+        {rulesStrings(lang).watch}
+      </button>
+      {open && <ImpostorShow lang={lang} onClose={() => setOpen(false)} />}
+    </div>
   );
 }
 
