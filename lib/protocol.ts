@@ -3,13 +3,19 @@
 // evening, so old pages meet a new server and the other way round: only ever add to these messages.
 
 import { CATEGORY_COUNT, type Card, type Mode } from "./engine";
+import type { ThievesSettings, ThievesView } from "./thieves";
 
 // Goes up when the game server changes how a game plays. The server reports it at /version, so the
 // live check can tell that the live server is still the previous one (see e2e/game.spec.ts).
 //   1  everyone tapped Next round
 //   2  the host deals every round, and the game ends when the host leaves; no With hint mode
 //   3  game codes are 4 digits; no card says who goes first
-export const GAME_VERSION = 3;
+//   4  a second game, Thieves & Police (lib/thieves.ts); every view says which game it is
+export const GAME_VERSION = 4;
+
+// The games. Impostor is the first one: pages and servers from before only know it.
+export type GameKind = "impostor" | "thieves";
+export const GAMES: readonly GameKind[] = ["impostor", "thieves"];
 
 // Game codes are 4 digits, 1000 to 9999, so phones type them on the number pad.
 export const CODE_LENGTH = 4;
@@ -29,8 +35,9 @@ export function parseSettings(raw: unknown): RoomSettings | null {
   return { impostors, category, mode: mode === 2 ? 2 : 0 };
 }
 
-// One player's view of the room. It never contains anyone else's card.
+// One player's view of an Impostor room. It never contains anyone else's card.
 export type RoomView = {
+  game?: "impostor"; // servers before version 4 send none
   code: string;
   settings: RoomSettings;
   round: number; // 0 = lobby, waiting for the first deal
@@ -53,8 +60,14 @@ type Reply<T = object> = (r: Result<T>) => void;
 export type Seat = { player: string; code: string };
 
 export interface ClientToServer {
-  create: (a: { player: string; settings: RoomSettings }, reply: Reply<{ code: string }>) => void;
-  join: (a: Seat, reply: Reply) => void;
+  // `game`: which game (Impostor if none, as from pages before version 4), with its settings.
+  create: (
+    a: { player: string; settings: RoomSettings; game?: "impostor" } | { player: string; settings: ThievesSettings; game: "thieves" },
+    reply: Reply<{ code: string }>,
+  ) => void;
+  // `can`: the games this page can show. Pages from before only show Impostor, so they can't join
+  // other games (they're told there's no such game).
+  join: (a: Seat & { can?: GameKind[] }, reply: Reply) => void;
   // Host only: deal the next round to everyone online. `round` is the round on the host's screen (0 in
   // the lobby), so a second tap that lands after the deal doesn't skip a round. Pages from before send
   // none, and only deal the first round.
@@ -65,10 +78,19 @@ export interface ClientToServer {
   // Names the seat, so leaving also works from a connection that lost it while reconnecting.
   // Pages from before send nothing and expect no reply.
   leave: (a: Seat, reply: () => void) => void;
+  // Thieves & Police: your name, which puts you in the next game (null: not playing on this phone, as
+  // for the host's shared screen). The reply has the name as given, made unique in the room.
+  name: (a: { name: string | null }, reply: Reply<{ name: string | null }>) => void;
+  // Thieves & Police: your choice in this stage (`id` from the view): whom to kill, check or heal at
+  // night, whom to nominate or vote for by day. null: nobody (or take back a choice).
+  pick: (a: { id: number; seat: number | null }) => void;
+  // Thieves & Police, host only: go on to the next stage (deal, start the night, the mayor's next
+  // turn, start the vote, end it early, a new game). `id` is the stage on the host's screen.
+  next: (id: number) => void;
 }
 
 export interface ServerToClient {
-  room: (view: RoomView) => void;
+  room: (view: RoomView | ThievesView) => void;
   // The game is over for everyone: the host left it, or stayed offline too long.
   ended: (a: { code: string }) => void;
 }

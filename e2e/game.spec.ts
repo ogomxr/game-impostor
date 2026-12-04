@@ -28,8 +28,13 @@ const test = base.extend<{ phones: Phones }>({
   },
 });
 
+// The start page: Ominigames' list of games, each a button that opens its settings.
+const home = (page: Page) => page.getByRole("heading", { level: 1, name: "Ominigames" });
+const impostor = (page: Page) => page.getByRole("button", { name: /^Impostor/ });
+const thieves = (page: Page) => page.getByRole("button", { name: /^Thieves & Police/ });
+
 async function createGame(host: Page) {
-  await host.getByRole("button", { name: "Start a game" }).click();
+  await impostor(host).click();
   await host.getByRole("button", { name: "Create game" }).click();
   const code = host.locator(".codebox .code");
   await expect(code).toHaveText(/^[0-9A-Z]{4}$/); // 4 digits, or letters too on game servers before version 3
@@ -136,7 +141,7 @@ test("each game has its own address, and only a game's page keeps a connection o
 
   // Back to the start page: the connection closes, and the friend is offline in the game, not out of it.
   await friend.goBack();
-  await expect(friend.getByRole("button", { name: "Start a game" })).toBeVisible();
+  await expect(home(friend)).toBeVisible();
   await expect.poll(() => sockets.length > 0 && sockets.every((ws) => ws.isClosed())).toBe(true);
   await expect(host.locator(".joined .count")).toHaveText("1");
   await expect(host.getByText("1 offline")).toBeVisible();
@@ -178,7 +183,7 @@ test("reloading the page rejoins with the same card", async ({ phones: p }) => {
 test("a player who taps Leave is out of the game, not just offline", async ({ phones: p }) => {
   const [host, , , leaver] = await dealtGame(p, 3);
   await leaver.getByRole("button", { name: "Leave" }).click();
-  await expect(leaver.getByRole("button", { name: "Start a game" })).toBeVisible();
+  await expect(home(leaver)).toBeVisible();
   await expect(leaver).toHaveURL(/\/$/);
   await expect(host.locator(".pill.live")).toHaveText("3 online");
   expect(p.errors).toEqual([]);
@@ -194,13 +199,13 @@ test("when the host ends the game, every phone goes back to the start screen", a
 
   await host.getByRole("button", { name: "End game" }).click();
   await dialog.getByRole("button", { name: "End game" }).click();
-  await expect(host.getByRole("button", { name: "Start a game" })).toBeVisible();
+  await expect(home(host)).toBeVisible();
   await expect(host).toHaveURL(/\/$/);
   for (const page of others) {
     await expect(page.locator(".err")).toHaveText("The host ended the game. Start a new one or join another.");
     await expect(page).toHaveURL(/\/$/);
     await page.reload(); // and the tab doesn't go back into it
-    await expect(page.getByRole("button", { name: "Start a game" })).toBeVisible();
+    await expect(home(page)).toBeVisible();
     await expect(page.locator(".err")).toHaveCount(0);
   }
   expect(p.errors).toEqual([]);
@@ -212,7 +217,7 @@ test("coming back to a game that has ended says so, on the start screen", async 
   await page.evaluate(() => sessionStorage.setItem("impostor-room", "0000"));
   await page.reload();
   await expect(page.locator(".err")).toHaveText("That game has ended. Start a new one or join another.");
-  await page.getByRole("button", { name: "Start a game" }).click();
+  await impostor(page).click();
   await expect(page.locator(".err")).toHaveCount(0);
   expect(p.errors).toEqual([]);
 });
@@ -235,7 +240,7 @@ test("game modes: Classic and Undercover", async ({ phones: p }) => {
   // Settings saved while the With hint mode existed come back as Classic.
   await page.evaluate(() => localStorage.setItem("impostor-v3", JSON.stringify({ setup: { impostors: 2, category: 0, mode: 1 } })));
   await page.reload();
-  await page.getByRole("button", { name: "Start a game" }).click();
+  await impostor(page).click();
   await expect(page.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "With hint" })).toHaveCount(0);
@@ -249,9 +254,9 @@ test("languages: only English and Mongolian, and the choice is remembered", asyn
   const langs = page.getByRole("group", { name: "Language" }).getByRole("button");
   await expect(langs).toHaveText(["EN", "МН"]);
   await langs.nth(1).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Тагнуул");
+  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Хулгайч цагдаа"]);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Тагнуул");
+  await expect(page.locator(".game b")).toHaveText(["Тагнуул", "Хулгайч цагдаа"]);
   expect(p.errors).toEqual([]);
 });
 
@@ -286,7 +291,7 @@ test("says so when the game server can't be reached", async ({ phones: p }) => {
   await page.routeWebSocket(/socket\.io/, () => {});
   await page.route(/socket\.io/, (route) => route.abort());
   await page.reload(); // WebSocket routing and the clock apply from the next page load
-  await page.getByRole("button", { name: "Start a game" }).click();
+  await impostor(page).click();
   await page.getByRole("button", { name: "Create game" }).click();
   await expect(page.locator(".loader .shuffle")).toBeVisible(); // the loading animation
   if (separateServer()) {
@@ -296,4 +301,146 @@ test("says so when the game server can't be reached", async ({ phones: p }) => {
   }
   await expect(page.getByText("Can't reach the game server")).toBeVisible({ timeout: 15_000 });
   // The blocked requests log browser errors here on purpose, so page errors are not checked.
+});
+
+test("the start page lists the games, and each remembers its settings", async ({ phones: p }) => {
+  const page = await p.open();
+  await expect(home(page)).toBeVisible();
+  await expect(page.locator(".game b")).toHaveText(["Impostor", "Thieves & Police"]);
+  await thieves(page).click();
+  await expect(page.locator(".brand")).toHaveText("Thieves & Police");
+  await expect(page.getByRole("button", { name: "The app" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Me", exact: true }).click();
+  await expect(page.getByText("You read out the calls")).toBeVisible();
+  await page.getByRole("button", { name: "Doctor" }).click();
+  await page.getByRole("button", { name: "3 min" }).click();
+  await page.reload();
+  await thieves(page).click();
+  await expect(page.getByRole("button", { name: "Me", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Doctor" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "3 min" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Back" }).click();
+  await impostor(page).click();
+  await expect(page.locator(".brand")).toHaveText("Impostor");
+  expect(p.errors).toEqual([]);
+});
+
+// ---- Thieves & Police
+
+type Seat = { page: Page; name: string };
+
+// The row for this player among the choices. Rows also list who chose them, so by the name a row starts with.
+const choice = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}( |$)`) });
+
+// A Thieves & Police game: the host creates it, and friends join by its link and enter their names.
+async function thievesGame(p: Phones, names: string[], mayor: "The app" | "Me") {
+  const host = await p.open();
+  await thieves(host).click();
+  await host.getByRole("button", { name: mayor, exact: true }).click();
+  await host.getByRole("button", { name: "Create game" }).click();
+  await expect(host.locator(".codebox .code")).toHaveText(/^\d{4}$/);
+  const code = (await host.locator(".codebox .code").textContent())!;
+  const players: Seat[] = [];
+  for (const name of names) {
+    const page = await p.open(`/${code}`);
+    await page.getByLabel("Your name").fill(name);
+    await page.getByRole("button", { name: "Join the game" }).click();
+    await expect(page.locator(".roster .me")).toContainText(name);
+    players.push({ page, name });
+  }
+  await expect(host.locator(".roster li")).toHaveCount(names.length);
+  return { host, players };
+}
+
+// Each player looks at their card: who has which role. 4 players get one each of these.
+async function lookAtCards(players: Seat[]) {
+  const roles: Record<string, Seat> = {};
+  for (const seat of players) {
+    await seat.page.getByRole("button", { name: "Tap to see your card" }).click();
+    roles[(await seat.page.locator(".front .big").textContent())!] = seat;
+  }
+  expect(Object.keys(roles).sort()).toEqual(["Citizen", "Doctor", "Police", "Thief"]);
+  return { thief: roles.Thief, police: roles.Police, doctor: roles.Doctor, citizen: roles.Citizen };
+}
+
+test("Thieves & Police: a whole game, with the host as the mayor", async ({ phones: p, request }) => {
+  await needsServerVersion(request, 4);
+  const { host, players } = await thievesGame(p, ["Ariun", "Bold", "Chimeg", "Dorj"], "Me");
+  await expect(host.getByLabel("Your name")).toHaveCount(0); // the mayor doesn't play
+  await host.getByRole("button", { name: "Deal the cards" }).click();
+  const { thief, police, doctor, citizen } = await lookAtCards(players);
+  const everyone = [host, ...players.map((x) => x.page)];
+  // The mayor sees every role; nobody else does.
+  await expect(host.locator(".roster li", { hasText: thief.name })).toContainText("Thief");
+  await expect(host.locator(".roster li", { hasText: police.name })).toContainText("Police");
+  await host.getByRole("button", { name: "Start the night" }).click();
+
+  // The night: the mayor reads out each call and moves on with Next.
+  await expect(host.locator(".say")).toContainText("The city sleeps.");
+  for (const x of players) await expect(x.page.locator(".sleep")).toBeVisible();
+  await expect(thief.page.locator("body")).toHaveClass(/night/);
+  await host.getByRole("button", { name: "Next" }).click();
+  await expect(host.locator(".say")).toContainText("Thieves, wake up");
+  await choice(thief.page, citizen.name).click();
+  await expect(host.locator(".roster li", { hasText: thief.name }).first()).toContainText(`→ ${citizen.name}`);
+  await expect(police.page.locator(".sleep")).toBeVisible();
+  await host.getByRole("button", { name: "Next" }).click();
+  await expect(host.locator(".say")).toHaveText(/Thieves, sleep\. Police, wake up/);
+  await expect(thief.page.locator(".sleep")).toBeVisible();
+  await choice(police.page, thief.name).click();
+  await police.page.getByRole("button", { name: `Check ${thief.name}` }).click();
+  await expect(police.page.locator(".check")).toHaveText(`${thief.name} is a thief!`);
+  await expect(host.locator(".check")).toHaveText(`${thief.name} is a thief!`);
+  await host.getByRole("button", { name: "Next" }).click();
+  await expect(host.locator(".say")).toContainText("Doctor, wake up");
+  await choice(doctor.page, citizen.name).click();
+  await expect(host.getByText(`Heals: ${citizen.name}`)).toBeVisible();
+  await host.getByRole("button", { name: "Wake the city" }).click();
+
+  // Day 1: the doctor saved the thieves' choice. Only the mayor knows.
+  for (const page of everyone) await expect(page.locator(".news")).toHaveText("Nobody died tonight.");
+  await expect(host.locator(".say")).toContainText("Doctor, sleep. City, wake up.");
+  await expect(host.getByText(`The doctor saved ${citizen.name}.`)).toBeVisible();
+  await expect(citizen.page.getByText("The doctor saved")).toHaveCount(0);
+  await expect(thief.page.locator("body")).not.toHaveClass(/night/);
+  await expect(police.page.locator(".roster")).not.toContainText("Thief"); // roles stay hidden by day
+  await police.page.getByRole("button", { name: "Tap to see your role" }).click();
+  await expect(police.page.locator(".strip")).toContainText(`${thief.name} is a thief!`);
+  await host.getByRole("button", { name: "Start the vote" }).click();
+
+  // Everyone but the thief nominates the thief, then votes them out.
+  for (const x of players) await expect(x.page.getByRole("heading", { name: "Who should we vote on?" })).toBeVisible();
+  for (const x of [police, doctor, citizen]) await choice(x.page, thief.name).click();
+  await thief.page.getByRole("button", { name: "Nobody" }).click();
+  for (const x of players) await expect(x.page.getByRole("heading", { name: "Vote: who is out?" })).toBeVisible();
+  for (const x of [police, doctor, citizen]) await choice(x.page, thief.name).click();
+  await thief.page.getByRole("button", { name: "No one" }).click();
+
+  for (const page of everyone) await expect(page.getByRole("heading", { name: "The city wins!" })).toBeVisible();
+  await expect(citizen.page.locator(".roster li", { hasText: thief.name })).toContainText("Thief · voted out on day 1");
+  await host.getByRole("button", { name: "New game" }).click();
+  for (const x of players) await expect(x.page.getByText("Waiting for the host to deal")).toBeVisible();
+  await expect(host.locator(".roster li")).toHaveCount(4); // everyone keeps their name for the next game
+  expect(p.errors).toEqual([]);
+});
+
+test("Thieves & Police with the app as the mayor: a shared screen, and the night runs by itself", async ({ phones: p, request }) => {
+  await needsServerVersion(request, 4);
+  const { host, players } = await thievesGame(p, ["Erdene", "Gerel", "Khulan", "Nomin"], "The app");
+  await host.getByRole("button", { name: "This is a shared screen (TV)" }).click();
+  await expect(host.getByRole("button", { name: "Play on this device too" })).toBeVisible();
+  await host.getByRole("button", { name: "Deal the cards" }).click();
+  await expect(host.locator(".call")).toHaveText("Everyone, look at your card.");
+  const { thief, police, doctor, citizen } = await lookAtCards(players);
+  await host.getByRole("button", { name: "Start the night" }).click();
+
+  await expect(host.locator(".call")).toHaveText("Everyone closes their eyes");
+  for (const x of players) await expect(x.page.locator(".sleep")).toBeVisible();
+  // After a few seconds the app wakes the thieves: only the thief's phone shows a choice, with a clock.
+  await expect(thief.page.getByText("Choose who to kill")).toBeVisible({ timeout: 15_000 });
+  await expect(thief.page.locator(".clock")).toHaveText(/^0:\d\d$/);
+  await expect(host.locator(".call")).toHaveText("The thieves are awake");
+  for (const x of [police, doctor, citizen]) await expect(x.page.locator(".sleep")).toBeVisible();
+  await expect(host.getByRole("button", { name: "Next" })).toHaveCount(0); // nobody hurries the app's night
+  expect(p.errors).toEqual([]);
 });

@@ -1,28 +1,60 @@
-# Impostor — word party game
+# Ominigames — party games
 
-Everyone gets the same secret word, except the impostor. Each player says one word about it, then everyone votes.
-Free, no ads, no accounts. English or Mongolian.
+Games for friends in one room, each on their own phone. Free, no ads, no accounts. English or Mongolian.
 
-## How to play
+- **Impostor** (Тагнуул): everyone gets the same secret word, except the impostor. Each player says one word about it, then everyone votes.
+- **Thieves & Police** (Хулгайч цагдаа): a game like Mafia. At night the thieves kill someone, the police check someone and the doctor heals someone. By day the city talks, nominates suspects and votes one of them out.
 
-Everyone uses their own phone. The host creates a game, which gets a 4-digit code and its own address, such as ominigames.vercel.app/4209. Friends scan the QR code, which opens that address, or type the code, and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
+The start page lists the games. Pick one, choose its settings (each game remembers its own), and tap **Create game**.
 
-The host runs the game. After each round the host taps **Next round**, and every phone gets its new card at the same moment; everyone else just waits for it. People who join mid-game get a card from the next round. When the host taps **End game**, the game ends for everyone and every phone goes back to the start screen.
+## Starting a game
+
+The host creates a game, which gets a 4-digit code and its own address, such as ominigames.vercel.app/4209. Friends scan the QR code, which opens that address, or type the code, and are added to the game automatically.
+
+The host runs the game: only the host deals and moves the game on. When the host taps **End game**, the game ends for everyone and every phone goes back to the start screen.
+
+## Impostor
+
+There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
+
+After each round the host taps **Next round**, and every phone gets its new card at the same moment; everyone else just waits for it. People who join mid-game get a card from the next round.
 
 Cards stay face down: tap yours to see it, and tap again to hide it, as often as you like. Nobody is told to go first; anyone can start.
 
 Modes: **Classic** (impostor gets no word) and **Undercover** (impostor gets a similar word and doesn't know they're the impostor).
 
+## Thieves & Police
+
+Everyone who joins types their name first. The host deals once at least 4 players have names, and the game gives out the roles and keeps the time. Anyone who joins after the deal watches, and plays in the next game.
+
+**Roles.** Thieves: as many as the host chooses, up to one for 4 to 6 players, two from 7 and three from 10. The police, the doctor and the accomplice (янхан, from 6 players) are each optional. Everyone else is a citizen. Each phone shows only its own role, and roles stay hidden until the game is over. The thieves know each other. The accomplice knows the thieves, but they don't know her: she helps them by talking, and can even pretend to be a thief to save one. When the game checks who has won, she counts with the city.
+
+**The mayor** calls the night and runs the day. The host chooses who it is:
+
+- **The app.** Everyone plays, the host too. The app calls each role at night, keeps the time and counts the votes. The host's device says each call aloud after a soft chime, so players with their eyes closed know when to open them. Only that device makes a sound: a sound from a player's own phone would give their role away. The host can also enter no name and use the device as a shared screen, such as a TV, which shows the calls in large text. Browsers speak with the device's own voices. Without a Mongolian voice, a Russian one reads the Mongolian calls, and without either the chime still plays and the screen shows the words.
+- **Me.** The host is the mayor and doesn't play. The mayor's phone shows what to say, everyone's role and every choice, and the mayor taps **Next** to move the night on.
+
+**A round.**
+
+1. **Night.** Everyone closes their eyes. The thieves wake and choose whom to kill. They see each other's choices and should agree; if they don't, the one most of them chose is killed, and a tie is decided at random. The police wake and check one person, and learn whether that person is a thief. The accomplice wakes and sees who the thieves are. The doctor wakes and heals one person, who survives if the thieves chose them. The doctor can't heal the same person two nights running. When the app is the mayor, each turn ends once it's taken, but lasts at least 10 seconds, and at most 30 (45 for the thieves). The turn of a role that's out still lasts a while, so the night's length gives nothing away.
+2. **Morning.** Everyone sees who died, or that nobody did. The city talks for 1, 2, 3 or 5 minutes (2 by default). The host can start the vote at any time; when the app is the mayor, it starts by itself once the time is up.
+3. **Nominations** (20 seconds). Each player names a suspect, or nobody.
+4. **Vote** (20 seconds). Each player votes for a nominee, or for no one. The nominee with the most votes is out. If another nominee, or "no one", has as many, nobody is out. Both of these end early once everyone has chosen.
+5. **Verdict.** Then night falls again.
+
+**Who wins.** The city wins once every thief is out. The thieves win once they're as many as everyone else. Then every role is shown, and the host can start a new game with the same players.
+
 ## How it works
 
-The game server (`server.ts`) is a Node process running [socket.io](https://socket.io). In production the pages are on Vercel and the game server is on Render (see Deploy; both addresses are in `lib/config.ts`). Locally, one process serves both. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards, and sends each phone only its own card.
+The game server (`server.ts`) is a Node process running [socket.io](https://socket.io). In production the pages are on Vercel and the game server is on Render (see Deploy; both addresses are in `lib/config.ts`). Locally, one process serves both. Each phone keeps a socket connection open. The server keeps each game in memory, deals the cards and runs the clock. It sends each phone only what that phone may know: its own card or role, and the night's choices only to the role that makes them.
 
-- **Phones that lock or lose signal** keep their place and their card, and rejoin when the screen comes back on. A round dealt while a phone is offline goes to the others (the host sees how many are offline before tapping **Next round**). A phone offline for 15 minutes is taken out of the game.
+- **Phones that lock or lose signal** keep their place and their card, and rejoin when the screen comes back on. A round dealt while a phone is offline goes to the others (the host sees how many are offline before tapping **Next round**). A phone offline for 15 minutes is taken out of the game; in Thieves & Police, that player is out.
 - **The host** is the phone that created the game. Only the host deals, so nobody can while the host is offline, and the others see that. When the host ends the game, or stays offline for 15 minutes, every phone goes back to the start screen.
 - **Leave** takes a player's phone out of the game for everyone. If the phone is offline just then, it keeps trying for a minute.
 - **The screen stays on** while you're in a game, so phones don't lock mid-round. This needs HTTPS, so it works once deployed but not on `http://192.168.x.x` during development.
 - **Each game has its own address**, such as `/4209` (`app/[code]/page.tsx`), and only a game's page keeps a socket connection open: the start page has none. The browser's Back button goes to the start page without leaving the game: the phone is offline in it, and Forward (or the address) brings it back. QR codes from before (`/?join=CODE`) still work.
 - **Reloading a game's page** rejoins it with the same card. Each tab keeps its player id in `sessionStorage`.
+- **Pages say which games they can play** when they join. A page left open from before Thieves & Police finds no game at a Thieves & Police code, rather than joining a game it can't show. Reloading it fixes that.
 - **Games are lost when the server restarts.** Phones that were in one go back to the start screen with "That game has ended".
 
 ## Run locally
@@ -34,13 +66,13 @@ npm run dev
 
 Open http://localhost:3000. To join from your phone, use the "On your Wi-Fi" address that `npm run dev` prints, for example `http://192.168.1.20:3000`. Your phone must be on the same Wi-Fi.
 
-`npm run dev` reloads pages when you edit them. If you edit `server/rooms.ts` or `server.ts`, stop it and run it again.
+`npm run dev` reloads pages when you edit them. If you edit the game server (`server.ts`, `server/`, or a `lib/` file it uses), stop it and run it again.
 
 ## Tests
 
 ```bash
-npm test                # rules, word list, translations, production settings, and the game server with fake phones (about 1 s)
-npm run test:e2e        # real browsers play full games against a production build (about 20 s)
+npm test                # rules, word list, translations, production settings, and the game server with fake phones (a few seconds)
+npm run test:e2e        # real browsers play full games against a production build (about a minute)
 npm run test:e2e:split  # the same, with pages and game server on separate addresses, as in production
 npm run check           # type check + all of the above: run this before pushing
 npm run test:live       # the browser tests against the live site and its game server
@@ -50,8 +82,9 @@ The first time, install the test browser: `npx playwright install chromium`.
 
 - `test/rules.test.ts`: impostor limits, cards per mode, word list checks (both languages filled in, no repeats), and English/Mongolian text.
 - `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, both modes, the host's next round, late joiners and offline players, the host ending the game (by leaving or by staying offline), dropped and reconnecting phones, leaving (also while offline), pages from before these rules, malformed messages, and which sites may connect. It also checks that no phone receives another player's card.
+- `test/thieves.test.ts`: Thieves & Police. The rules (how many thieves, the roles dealt, the night's turns, the thieves' choice, the vote, who wins, names, settings), and games played over real websockets with a fast clock: names, dealing, what each phone may know, a whole night and day with the host as the mayor, the doctor's rules, ties and "no one", choices that don't count, leaving, joining mid-game, reconnecting, and the app running the night by itself without giving away who is still in.
 - `test/config.test.ts`: the production settings agree. The game server address built into the pages matches the service `render.yaml` creates. That service accepts the site, runs the game server, has a health check, and redeploys when any file the server loads changes. Everything the server imports gets installed on Render.
-- `e2e/game.spec.ts`: browser "phones" play through real games: joining, the host dealing every round, leaving, the host ending the game, game addresses, reloads, a game that has ended, small screens, modes, languages, 4-digit codes, wrong codes and an unreachable server. The first two tests check that the pages connect to the game server address built into them, and that the server answers and accepts the site's pages.
+- `e2e/game.spec.ts`: browser "phones" play through real games: the start page's list of games and their saved settings, joining, the host dealing every round, leaving, the host ending the game, game addresses, reloads, a game that has ended, small screens, modes, languages, 4-digit codes, wrong codes and an unreachable server. In Thieves & Police they play a whole game with the host as the mayor, and start one with the app as the mayor on a shared screen. The first two tests check that the pages connect to the game server address built into them, and that the server answers and accepts the site's pages.
 
 GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`). It also installs and starts the game server with `render.yaml`'s own commands, as Render does. Render deploys a push only after those checks pass. After every push to `main`, `.github/workflows/live.yml` waits for Vercel's deploy, then plays games on the live site (`npm run test:live`). If that fails, GitHub emails you.
 
@@ -88,9 +121,9 @@ The QR code always uses the address the site is opened on, so it keeps working w
 ## Edit the words or text
 
 - Words: `lib/words.ts`. Each entry is a pair of similar words, each word as `[English, Mongolian]`. Undercover gives the impostor the other word in the pair.
-- Screen text in English and Mongolian: `lib/i18n.ts`.
-- Rules shared by phones and server (impostor limits, what goes on a card): `lib/engine.ts`. Rooms and dealing: `server/rooms.ts`. Messages between phones and server: `lib/protocol.ts`.
+- Screen text in English and Mongolian: `lib/i18n.ts`, and Thieves & Police's own in `lib/i18n-thieves.ts` (also what the app says aloud at night).
+- Rules shared by phones and server: Impostor's in `lib/engine.ts` (impostor limits, what goes on a card), Thieves & Police's in `lib/thieves.ts` (how many thieves, the night's turns, the vote, who wins). Rooms and Impostor's dealing: `server/rooms.ts`. A Thieves & Police game, its clock and what each phone sees: `server/thieves.ts`. Messages between phones and server: `lib/protocol.ts`.
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, socket.io, run with tsx. Font: Rubik (self-hosted, includes Mongolian Cyrillic). QR codes: qrcode-generator.
+Next.js 16 (App Router), React 19, TypeScript, socket.io, run with tsx. Font: Rubik (self-hosted, includes Mongolian Cyrillic). QR codes: qrcode-generator. The night's calls: the browser's own speech (Web Speech API) and a chime made with Web Audio.

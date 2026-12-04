@@ -10,9 +10,11 @@ export const LANGS: { id: Lang; label: string; name: string }[] = [
 ];
 
 const en = {
+  // The site, which has more than one game.
+  site: "Ominigames",
+  siteTagline: "Party games for friends in one room, each on their own phone. Free, no ads.",
   title: "Impostor",
   tagline: "Everyone gets the same secret word, except the impostor. Say one word each, then vote.",
-  start: "Start a game",
   join: "Join with a code",
   howTitle: "How to play",
   how: [
@@ -83,9 +85,10 @@ const en = {
 export type Strings = typeof en;
 
 const mn: Strings = {
+  site: "Ominigames",
+  siteTagline: "Нэг дор цугларсан найзуудын тоглоом, хүн бүр өөрийн утсаар. Үнэгүй, зар сурталчилгаагүй.",
   title: "Тагнуул",
   tagline: "Тагнуулаас бусад бүх хүн ижил нууц үг авна. Хүн бүр нэг үг хэлээд, санал өгнө.",
-  start: "Тоглоом эхлүүлэх",
   join: "Кодоор нэгдэх",
   howTitle: "Хэрхэн тоглох вэ",
   how: [

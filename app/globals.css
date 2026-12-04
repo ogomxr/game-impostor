@@ -1,4 +1,4 @@
-/* Ketchup-red game table, cream cards, ink black, mustard buttons. */
+/* Ketchup-red game table, cream cards, ink black, mustard buttons. Thieves & Police's night is navy. */
 :root {
   color-scheme: light dark;
   --bg: #cf3a2b;
@@ -31,6 +31,7 @@ body {
 body {
   margin: 0;
   background: var(--bg);
+  transition: background-color 0.6s ease;
   color: var(--on);
   font: 16px/1.5 var(--font);
   overflow-x: clip;
@@ -419,7 +420,7 @@ button.link.back {
   margin-bottom: 6px;
 }
 
-/* loading: three cards fan out and gather again, like the deck on the start screen */
+/* loading: three cards fan out and gather again */
 .loader {
   display: grid;
   justify-items: center;
@@ -527,49 +528,49 @@ button.link.back {
   }
 }
 
-/* home */
-.deck {
-  position: relative;
-  height: 240px;
-  margin: 20px auto 4px;
-  width: 300px;
-  max-width: 100%;
+/* home: the games */
+.games {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
 }
-.deck span {
-  position: absolute;
-  left: 50%;
-  top: 8px;
-  width: 150px;
-  height: 200px;
-  margin-left: -75px;
-  border-radius: 18px;
-  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.28);
-  display: flex;
+.game {
+  display: grid;
+  grid-template-columns: 64px 1fr;
   align-items: center;
-  justify-content: center;
-  font-weight: 850;
-  font-size: 19px;
-  color: var(--ink);
+  gap: 14px;
+  text-align: left;
   background: var(--card);
+  color: var(--ink);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
 }
-.deck .a {
-  transform: translateX(-88px) rotate(-12deg);
-  justify-content: flex-start;
-  padding-left: 12px;
+.game b {
+  display: block;
+  font-size: 22px;
+  font-weight: 850;
+  line-height: 1.1;
 }
-.deck .c {
-  transform: translateX(88px) rotate(12deg);
-  justify-content: flex-end;
-  padding-right: 12px;
+.game small {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  opacity: 0.75;
 }
-.deck .b {
+.art {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
   background: var(--ink);
   color: var(--btn);
-  transform: translateY(-6px);
-  z-index: 1;
 }
-.deck .b svg {
-  width: 96px;
+.art svg {
+  width: 44px;
 }
 details {
   margin-top: 24px;
@@ -591,11 +592,236 @@ ol li {
   margin: 6px 0;
 }
 
+/* ---- Thieves & Police */
+
+/* the city sleeps: every phone goes dark */
+body.night {
+  --bg: #141627;
+  --bg2: #1f2238;
+  --on: #e9e7f5;
+  --card: #e9e7f5;
+  --ink: #0c0d18;
+  --mute: #a4a6c4;
+  --btn: #f2c94c;
+  --line: rgba(233, 231, 245, 0.3);
+}
+h3 {
+  margin: 26px 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.tools {
+  display: flex;
+  align-items: center;
+}
+button.link.icon {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  padding: 8px;
+  color: var(--on);
+}
+.nameInput {
+  width: 100%;
+  font: 700 24px var(--font);
+  text-align: center;
+  padding: 14px;
+  border-radius: 14px;
+  border: 0;
+  background: var(--card);
+  color: var(--ink);
+}
+.nameInput::placeholder {
+  color: var(--ink);
+  opacity: 0.45;
+}
+.roster {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.roster li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  background: var(--bg2);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 650;
+}
+.roster .who {
+  overflow-wrap: anywhere;
+}
+.roster .tag {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mute);
+  text-align: right;
+}
+.roster .me {
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+.roster .out .who {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.roster .off {
+  opacity: 0.65;
+}
+/* what can be chosen: at night, in the nominations and the vote */
+.choices {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.choices button,
+.choices .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  border: 2px solid var(--line);
+  background: transparent;
+  color: var(--on);
+  text-align: left;
+  font-weight: 700;
+}
+.choices button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--card);
+}
+.choices .pass {
+  border-style: dashed;
+}
+.choices .mute {
+  color: inherit;
+  opacity: 0.6;
+}
+.choices small {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  opacity: 0.85;
+}
+.choices small b {
+  font-size: 16px;
+}
+.clock {
+  margin: 10px 0;
+  text-align: center;
+  font-size: 34px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.clock.big {
+  margin: 18px 0 6px;
+  font-size: clamp(64px, 22vw, 96px);
+  line-height: 1;
+}
+.news {
+  margin: 4px 0 8px;
+  padding: 18px;
+  border-radius: 18px;
+  background: var(--bg2);
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+/* what the mayor reads out */
+.say {
+  margin: 4px 0 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: var(--on);
+}
+.say small {
+  color: var(--btn);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.say p {
+  margin: 4px 0 0;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+/* your role, behind a tap */
+.strip {
+  display: grid;
+  gap: 2px;
+  margin-top: 18px;
+  min-height: 48px;
+  background: transparent;
+  color: var(--on);
+  border: 2px dashed var(--line);
+  font-weight: 600;
+}
+.strip.on {
+  border-style: solid;
+  background: var(--bg2);
+}
+.front .tip.fine {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.sleep {
+  margin-top: 8vh;
+  text-align: center;
+}
+.sleep .moon {
+  width: 110px;
+  margin-bottom: 12px;
+  color: var(--btn);
+}
+.check {
+  margin: 14px 0;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 850;
+}
+.check.thief {
+  color: var(--btn);
+}
+/* the big call on a shared screen, such as a TV */
+.call {
+  margin: 16px 0;
+  text-align: center;
+  font-size: clamp(30px, 9vw, 56px);
+  font-weight: 900;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+main:has(.tv) {
+  max-width: 760px;
+}
+.win {
+  margin: 12px 0 8px;
+  text-align: center;
+  color: var(--btn);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dealt,
   .card,
   .confirm,
-  button {
+  button,
+  body {
     animation: none;
     transition: none;
   }

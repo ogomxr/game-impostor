@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 // Lets people "Add to Home Screen" and open it like an app.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Impostor — word party game",
-    short_name: "Impostor",
-    description: "Everyone gets the same secret word, except the impostor.",
+    name: "Ominigames — party games",
+    short_name: "Ominigames",
+    description: "Party games for friends in one room, each on their own phone: Impostor, and Thieves & Police.",
     start_url: "/",
     display: "standalone",
     background_color: "#cf3a2b",

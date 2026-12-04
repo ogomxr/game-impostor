@@ -24,6 +24,7 @@ services:
         - server/**
         - lib/engine.ts
         - lib/protocol.ts
+        - lib/thieves.ts
         - lib/words.ts
         - package.json
         - package-lock.json

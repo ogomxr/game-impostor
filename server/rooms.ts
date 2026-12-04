@@ -1,10 +1,11 @@
 // Online games. Each room lives in this server's memory, and the server deals the cards,
 // so a phone only ever receives its own card. Rooms are lost when the server restarts.
 //
-// Players have no seats: whoever opens the room's link or code is added to it. The phone that
-// created the room is its host and runs the game: it deals every round, to the players online at
-// that moment. A phone that goes offline (locked screen, lost signal) keeps its place and its card,
-// and is taken out if it stays away. When the host leaves, the game ends for everyone.
+// A room plays one game: Impostor, or Thieves & Police (server/thieves.ts runs those). Players have
+// no seats: whoever opens the room's link or code is added to it. The phone that created the room is
+// its host and runs the game: in Impostor it deals every round, to the players online at that
+// moment. A phone that goes offline (locked screen, lost signal) keeps its place and its card, and is
+// taken out if it stays away. When the host leaves, the game ends for everyone.
 
 import { randomInt } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
@@ -21,22 +22,29 @@ import {
   type Seat,
   type ServerToClient,
 } from "../lib/protocol";
+import { parseThievesSettings, type ThievesView } from "../lib/thieves";
+import { Thieves } from "./thieves";
 
 const OFFLINE_REMOVE_MS = 15 * 60_000; // default: a phone offline this long is taken out of the room
 const MAX_ROOMS = 5000; // fewer than the 9,000 game codes, so newCode always finds a free one
 
 type Player = { sockets: Set<string>; removeTimer: NodeJS.Timeout | null };
-type Room = {
+type Base = {
   code: string;
-  settings: RoomSettings;
   host: string; // the player id that created the room
   players: Map<string, Player>; // by player id, in join order
+};
+type ImpostorRoom = Base & {
+  game: "impostor";
+  settings: RoomSettings;
   round: number;
   impostors: number;
   cards: Map<string, Card>; // this round's cards, by player id
   deck: number[]; // indexes of word pairs not used yet in this room
   lastPair: number; // index of the pair dealt last, -1 before the first deal
 };
+type ThievesRoom = Base & { game: "thieves"; thieves: Thieves };
+type Room = ImpostorRoom | ThievesRoom;
 type SocketData = { room?: string; player?: string };
 type ClientSocket = Socket<ClientToServer, ServerToClient, Record<string, never>, SocketData>;
 
@@ -50,6 +58,7 @@ export type RoomsOptions = {
   // Empty: any site. The server's own address is always allowed.
   allowedOrigins?: string[];
   log?: (message: string) => void; // default console.warn
+  second?: number; // milliseconds in a second of Thieves & Police's clock (default 1000; tests make it short)
 };
 
 // ALLOWED_ORIGINS entries as patterns: "https://impostor-*-ogomxr.vercel.app/" becomes
@@ -69,7 +78,7 @@ export function originPatterns(list: string[]): RegExp[] {
 
 export function startRooms(
   httpServer: HttpServer,
-  { offlineRemoveMs = OFFLINE_REMOVE_MS, maxRooms = MAX_ROOMS, allowedOrigins = [], log = console.warn }: RoomsOptions = {},
+  { offlineRemoveMs = OFFLINE_REMOVE_MS, maxRooms = MAX_ROOMS, allowedOrigins = [], log = console.warn, second = 1000 }: RoomsOptions = {},
 ) {
   const patterns = originPatterns(allowedOrigins);
   const refused = new Set<string>(); // sites already logged
@@ -111,9 +120,11 @@ export function startRooms(
     }
   }
 
-  function view(room: Room, id: string): RoomView {
+  function view(room: Room, id: string): RoomView | ThievesView {
     const online = onlineIds(room);
+    if (room.game === "thieves") return room.thieves.view(id, { code: room.code, host: id === room.host, hostOnline: online.includes(room.host) });
     return {
+      game: "impostor",
       code: room.code,
       settings: room.settings,
       round: room.round,
@@ -136,7 +147,7 @@ export function startRooms(
     }
   }
 
-  function deal(room: Room, ids: string[]) {
+  function deal(room: ImpostorRoom, ids: string[]) {
     const pairs = pairPool(room.settings.category);
     // Words don't repeat in a room until the list runs out, and never twice in a row.
     if (room.deck.length === 0) {
@@ -158,7 +169,7 @@ export function startRooms(
   // The host deals the next round to everyone online. `round` is the round on the host's screen, so a
   // second tap that lands after the deal doesn't skip a round.
   function dealNext(room: Room, id: string, round: unknown) {
-    if (id !== room.host || round !== room.round) return;
+    if (room.game !== "impostor" || id !== room.host || round !== room.round) return;
     const ids = onlineIds(room);
     if (ids.length < MIN_PLAYERS) return;
     deal(room, ids);
@@ -172,6 +183,7 @@ export function startRooms(
     if (id === room.host) return endRoom(room, asking);
     if (p.removeTimer) clearTimeout(p.removeTimer);
     room.players.delete(id);
+    if (room.game === "thieves") room.thieves.removed(id); // out of the game too
     broadcast(room);
   }
 
@@ -179,6 +191,7 @@ export function startRooms(
   // closed too, so pages from before "ended" reconnect, find the game gone, and say it has ended.
   function endRoom(room: Room, asking?: string) {
     rooms.delete(room.code);
+    if (room.game === "thieves") room.thieves.stop();
     for (const p of room.players.values()) {
       if (p.removeTimer) clearTimeout(p.removeTimer);
       for (const sid of p.sockets) {
@@ -236,6 +249,7 @@ export function startRooms(
     for (const room of rooms.values()) {
       if ([...room.players.values()].some(isOnline)) continue;
       for (const p of room.players.values()) if (p.removeTimer) clearTimeout(p.removeTimer);
+      if (room.game === "thieves") room.thieves.stop();
       rooms.delete(room.code);
       return true;
     }
@@ -260,20 +274,24 @@ export function startRooms(
 
     socket.on("create", (a, reply) => {
       if (typeof reply !== "function") return;
-      const settings = parseSettings(a?.settings);
-      if (!settings || !isId(a?.player)) return reply({ ok: false, error: "bad_request" });
+      const game = a?.game ?? "impostor"; // pages from before name no game
+      const impostor = game === "impostor" ? parseSettings(a?.settings) : null;
+      const thieves = game === "thieves" ? parseThievesSettings(a?.settings) : null;
+      if ((!impostor && !thieves) || !isId(a?.player)) return reply({ ok: false, error: "bad_request" });
       if (rooms.size >= maxRooms && !dropIdleRoom()) return reply({ ok: false, error: "busy" });
-      const room: Room = {
-        code: newCode(),
-        settings,
-        host: a.player,
-        players: new Map(),
-        round: 0,
-        impostors: 0,
-        cards: new Map(),
-        deck: [],
-        lastPair: -1,
-      };
+      const base: Base = { code: newCode(), host: a.player, players: new Map() };
+      let room: Room;
+      if (thieves) {
+        const r = { ...base, game: "thieves" } as ThievesRoom;
+        r.thieves = new Thieves(thieves, a.player, {
+          changed: () => rooms.get(r.code) === r && broadcast(r),
+          online: (id) => !!r.players.get(id) && isOnline(r.players.get(id)!),
+          ids: () => [...r.players.keys()],
+          random,
+          second,
+        });
+        room = r;
+      } else room = { ...base, game: "impostor", settings: impostor!, round: 0, impostors: 0, cards: new Map(), deck: [], lastPair: -1 };
       rooms.set(room.code, room);
       attach(socket, room, a.player);
       reply({ ok: true, code: room.code });
@@ -285,7 +303,9 @@ export function startRooms(
       if (typeof reply !== "function") return;
       if (!isId(a?.player) || typeof a?.code !== "string") return reply({ ok: false, error: "bad_request" });
       const room = rooms.get(normalizeCode(a.code));
-      if (!room) return reply({ ok: false, error: "not_found" });
+      // Pages from before can only show Impostor: for them, other games don't exist.
+      const can = Array.isArray(a.can) ? a.can : ["impostor"];
+      if (!room || !can.includes(room.game)) return reply({ ok: false, error: "not_found" });
       if (!room.players.has(a.player) && room.players.size >= MAX_ROOM_PLAYERS) return reply({ ok: false, error: "full" });
       attach(socket, room, a.player);
       reply({ ok: true });
@@ -302,7 +322,23 @@ export function startRooms(
     // tap deals, the others' do nothing.
     socket.on("ready", (on, round) => {
       const c = current();
-      if (c && on === true) dealNext(c.room, c.id, round ?? c.room.round);
+      if (c?.room.game === "impostor" && on === true) dealNext(c.room, c.id, round ?? c.room.round);
+    });
+
+    // Thieves & Police: a name, a choice, and the host's Next (server/thieves.ts checks them).
+    socket.on("name", (a, reply) => {
+      if (typeof reply !== "function") return;
+      const c = current();
+      const name = c?.room.game === "thieves" ? c.room.thieves.setName(c.id, a?.name) : undefined;
+      reply(name === undefined ? { ok: false, error: "bad_request" } : { ok: true, name });
+    });
+    socket.on("pick", (a) => {
+      const c = current();
+      if (c?.room.game === "thieves") c.room.thieves.pick(c.id, a?.id, a?.seat);
+    });
+    socket.on("next", (id) => {
+      const c = current();
+      if (c?.room.game === "thieves") c.room.thieves.next(c.id, id);
     });
 
     // The message names the seat, which may be one this socket lost while reconnecting.

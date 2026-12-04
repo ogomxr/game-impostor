@@ -6,7 +6,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
-import type { ClientToServer, RoomError, RoomSettings, RoomView, ServerToClient } from "@/lib/protocol";
+import { GAMES, type ClientToServer, type Result, type RoomError, type RoomSettings, type RoomView, type ServerToClient } from "@/lib/protocol";
+import type { ThievesSettings, ThievesView } from "@/lib/thieves";
 
 type RoomSocket = Socket<ServerToClient, ClientToServer>;
 // What failed. "rejoin" is going back into a game this tab was in (after a reload or a dropped
@@ -18,6 +19,8 @@ export type RoomFailure = { error: RoomError; during: "create" | "join" | "rejoi
 //   starting  a free Render server that was asleep is starting up, which takes up to a minute
 //   down      it is still failing after that (or the pages' own server failed)
 export type Trouble = "offline" | "starting" | "down";
+// A new game: which one, and its settings.
+export type NewGame = { game: "impostor"; settings: RoomSettings } | { game: "thieves"; settings: ThievesSettings };
 const STARTUP_MS = 90_000;
 const LEAVE_MS = 60_000; // how long a phone that left keeps trying to tell the server
 
@@ -61,13 +64,13 @@ export function useRoom() {
   const codeRef = useRef<string | null>(null);
   const [code, setCode] = useState<string | null>(null); // the game this tab is in, or is joining
   const [creating, setCreating] = useState(false); // a new game is asked for, and its code isn't here yet
-  const [view, setView] = useState<RoomView | null>(null);
+  const [view, setView] = useState<RoomView | ThievesView | null>(null);
   const [connected, setConnected] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null); // set when the last connection attempt failed
   const [failure, setFailure] = useState<RoomFailure | null>(null);
 
   const actions = useMemo(() => {
-    let asked: RoomSettings | null = null; // a game asked for and not answered yet
+    let asked: NewGame | null = null; // a game asked for and not answered yet
     let wasIn = false; // this tab has been in the game codeRef names, so that game existed
     let round = 0; // the round on screen
     let leaving: { code: string; socket: RoomSocket } | null = null; // a leave not answered yet
@@ -80,9 +83,9 @@ export function useRoom() {
       setView(null);
       session(ROOM_KEY, c);
     };
-    const ask = (settings: RoomSettings | null) => {
-      asked = settings;
-      setCreating(settings !== null);
+    const ask = (game: NewGame | null) => {
+      asked = game;
+      setCreating(game !== null);
     };
     // Out of every game, so the connection closes too: the start page keeps none open.
     const disconnect = () => {
@@ -104,7 +107,7 @@ export function useRoom() {
     const sendJoin = (s: RoomSocket) => {
       const c = codeRef.current;
       if (!c) return;
-      s.emit("join", { code: c, player: playerId() }, (r) => {
+      s.emit("join", { code: c, player: playerId(), can: [...GAMES] }, (r) => {
         if (codeRef.current !== c) return; // left meanwhile
         if (r.ok) wasIn = true;
         else fail({ error: r.error, during: wasIn ? "rejoin" : "join" });
@@ -113,10 +116,12 @@ export function useRoom() {
     // Sent once: socket.io holds it while offline and sends it on connecting. With timeout(), a reply
     // lost because the connection dropped after it was sent comes back as an error (rather than never),
     // and then it is asked again. Sending it again on every connect instead could create two games.
-    const sendCreate = (s: RoomSocket, settings: RoomSettings) => {
-      s.timeout(60_000).emit("create", { player: playerId(), settings }, (err, r) => {
-        if (asked !== settings) return; // left, or asked for another game, meanwhile
-        if (err) return void (s.active && sendCreate(s, settings));
+    const sendCreate = (s: RoomSocket, game: NewGame) => {
+      const player = playerId();
+      const message = game.game === "thieves" ? { player, settings: game.settings, game: game.game } : { player, settings: game.settings };
+      s.timeout(60_000).emit("create", message, (err, r) => {
+        if (asked !== game) return; // left, or asked for another game, meanwhile
+        if (err) return void (s.active && sendCreate(s, game));
         ask(null);
         if (r.ok) enter(r.code, true);
         else fail({ error: r.error, during: "create" });
@@ -155,7 +160,7 @@ export function useRoom() {
       });
       s.on("room", (v) => {
         if (!current() || v.code !== codeRef.current) return;
-        round = v.round;
+        if (v.game !== "thieves") round = v.round;
         setView(v);
       });
       // The host ended the game: this phone is out of it, with nothing to tell the server.
@@ -172,11 +177,11 @@ export function useRoom() {
     };
 
     return {
-      create(settings: RoomSettings) {
-        ask(settings);
+      create(game: NewGame) {
+        ask(game);
         enter(null);
         setFailure(null);
-        sendCreate(socket(), settings);
+        sendCreate(socket(), game);
       },
       // Into the game with this code: a tab that was in it (a reload) is back in its seat.
       join(c: string) {
@@ -227,9 +232,19 @@ export function useRoom() {
         disconnect();
         enter(null);
       },
-      // Host only: deal the next round. With the round on screen, so a second tap that lands after the
-      // deal doesn't skip a round.
+      // Impostor, host only: deal the next round. With the round on screen, so a second tap that lands
+      // after the deal doesn't skip a round.
       deal: () => send((s) => s.emit("deal", round)),
+      // Thieves & Police: this phone's name (null: not playing on it). Resolves with the server's answer.
+      setName: (name: string | null) =>
+        new Promise<Result<{ name: string | null }>>((resolve) => {
+          const s = socketRef.current;
+          if (!s?.connected || !codeRef.current) return resolve({ ok: false, error: "busy" });
+          s.timeout(10_000).emit("name", { name }, (err, r) => resolve(err ? { ok: false, error: "busy" } : r));
+        }),
+      // Thieves & Police: a choice in the stage on screen (`id`), and the host's Next.
+      pick: (id: number, seat: number | null) => send((s) => s.emit("pick", { id, seat })),
+      next: (id: number) => send((s) => s.emit("next", id)),
     };
   }, []);
 

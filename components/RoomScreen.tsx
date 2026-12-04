@@ -3,15 +3,16 @@
 // The game itself: connecting, then the lobby, then the rounds. Rendered only in the browser (Game
 // shows nothing until it has restored the saved settings), so window can be read directly.
 // The host runs the game: it deals every round, and ending the game sends every phone to the start.
+// A Thieves & Police game has its own screens (ThievesScreen).
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CATEGORIES } from "@/lib/words";
 import { MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
 import type { RoomView } from "@/lib/protocol";
-import { gamePath } from "@/lib/address";
 import { categoryName, wordText, type Lang, type Strings } from "@/lib/i18n";
-import { QrCode } from "./QrCode";
+import { ConfirmEnd, Invite, Loader, Spinner } from "./Parts";
 import { Mask, SecretCard } from "./SecretCard";
+import { ThievesScreen } from "./ThievesScreen";
 import type { useRoom } from "./useRoom";
 
 type Room = ReturnType<typeof useRoom>;
@@ -36,6 +37,7 @@ export function RoomScreen({ t, lang, room, onLeave }: Props) {
       </>
     );
   }
+  if (v.game === "thieves") return <ThievesScreen t={t} lang={lang} room={room} v={v} trouble={trouble} onLeave={onLeave} />;
 
   // Leaving takes this phone out of the game. The host leaving ends it for everyone, so it asks first.
   const leave = (
@@ -158,70 +160,6 @@ function DealButton({ room, v, label }: { room: Room; v: RoomView; label: string
       {busy && <Spinner />}
       {label}
     </button>
-  );
-}
-
-// Ending the game sends every phone back to the start, so the host confirms it first.
-function ConfirmEnd({ t, onEnd, onCancel }: { t: Strings; onEnd: () => void; onCancel: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (ref.current && !ref.current.open) ref.current.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="confirm"
-      aria-labelledby="end-title"
-      onCancel={(e) => {
-        e.preventDefault(); // Escape: closed by unmounting, so React and the dialog agree
-        onCancel();
-      }}
-      onClick={(e) => e.target === e.currentTarget && onCancel()} // a tap outside the box
-    >
-      <div>
-        <h2 id="end-title">{t.endTitle}</h2>
-        <p>{t.endText}</p>
-        <div className="stack">
-          <button onClick={onEnd}>{t.endGame}</button>
-          <button className="ghost" onClick={onCancel}>
-            {t.keepPlaying}
-          </button>
-        </div>
-      </div>
-    </dialog>
-  );
-}
-
-// Until the game is on screen: connecting, creating or joining it, or a free game server waking up.
-// Three cards fan out and gather again, like the deck on the start screen.
-function Loader({ text }: { text: string }) {
-  return (
-    <div className="loader" role="status">
-      <div className="shuffle" aria-hidden="true">
-        <i />
-        <i>
-          <Mask />
-        </i>
-        <i />
-      </div>
-      <p>{text}</p>
-    </div>
-  );
-}
-
-function Spinner() {
-  return <span className="spin" aria-hidden="true" />;
-}
-
-function Invite({ t, code }: { t: Strings; code: string }) {
-  const { origin, host } = window.location; // the address the site is open on, custom domains included
-  return (
-    <div className="codebox">
-      <p className="small">{t.gameCode}</p>
-      <div className="code">{code}</div>
-      <QrCode value={origin + gamePath(code)} label={t.scanToJoin} />
-      <p className="small">{t.scanOrEnter(host)}</p>
-    </div>
   );
 }
 

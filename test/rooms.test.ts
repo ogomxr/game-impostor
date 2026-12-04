@@ -170,6 +170,7 @@ describe("dealing", () => {
       assert.deepEqual(Object.keys(p.view!).sort(), [
         "card",
         "code",
+        "game",
         "host",
         "hostOnline",
         "impostors",

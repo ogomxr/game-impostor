@@ -4,9 +4,9 @@ import "@fontsource-variable/rubik";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Impostor — word party game",
-  description: "Everyone gets the same secret word, except the impostor. Free, no ads. English and Mongolian.",
-  appleWebApp: { capable: true, title: "Impostor", statusBarStyle: "black-translucent" },
+  title: "Ominigames — party games",
+  description: "Party games for friends in one room, each on their own phone: Impostor, and Thieves & Police. Free, no ads. English and Mongolian.",
+  appleWebApp: { capable: true, title: "Ominigames", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {

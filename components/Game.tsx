@@ -2,24 +2,29 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { CATEGORIES, type Word } from "@/lib/words";
+import { CATEGORIES } from "@/lib/words";
 import { CATEGORY_COUNT, MODES } from "@/lib/engine";
-import { CODE_LENGTH, normalizeCode, parseSettings, type RoomError, type RoomSettings } from "@/lib/protocol";
+import { CODE_LENGTH, normalizeCode, parseSettings, type GameKind, type RoomError, type RoomSettings } from "@/lib/protocol";
+import { DEFAULT_SETTINGS, TALK_SECONDS, parseThievesSettings, type Mayor, type ThievesSettings } from "@/lib/thieves";
 import { gameAt, gamePath } from "@/lib/address";
-import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
+import { LANGS, categoryName, strings, type Lang } from "@/lib/i18n";
+import { thievesStrings } from "@/lib/i18n-thieves";
+import { Moon } from "./Parts";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
 import { savedGame, useRoom, wakeServer } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
 
-// The start page's screens. A game is on its own address, such as /4209 (lib/address.ts).
+// The start page's screens: the list of games, a game's settings, and joining with a code. A game is
+// on its own address, such as /4209 (lib/address.ts).
 type Screen = "home" | "setup" | "join";
-type Saved = { lang?: string; setup?: Partial<RoomSettings> };
+type Saved = { lang?: string; setup?: Partial<RoomSettings>; thieves?: Partial<ThievesSettings> };
 type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded" | "hostEnded";
 
 const STORAGE_KEY = "impostor-v3";
 const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
-const SAMPLE: Word = ["Pizza", "Пицца"];
+const MAYORS: readonly Mayor[] = ["app", "host"];
+const EXTRA_ROLES = ["police", "doctor", "accomplice"] as const; // the roles a game can leave out
 const ERROR_KEY: Record<RoomError, ErrorKey> = { not_found: "noGame", full: "roomFull", busy: "tryAgain", bad_request: "tryAgain" };
 
 // The pages go between the start page and a game's address with the browser's own history, which
@@ -37,7 +42,9 @@ export default function Game() {
   const [restored, setRestored] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
   const [screen, setScreen] = useState<Screen>("home");
-  const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP);
+  const [kind, setKind] = useState<GameKind>("impostor"); // the game being set up
+  const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP); // Impostor's settings
+  const [thieves, setThieves] = useState<ThievesSettings>(DEFAULT_SETTINGS); // Thieves & Police's
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
   // At a game's address, or in a game on its way to or from one (just created, or just left with Back).
@@ -57,6 +64,7 @@ export default function Game() {
     setLang(l === "en" || l === "mn" ? l : navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en");
     // Saved by an older version, or edited: anything that isn't valid falls back to the defaults.
     setSetup(parseSettings({ ...DEFAULT_SETUP, ...saved.setup }) ?? DEFAULT_SETUP);
+    setThieves(parseThievesSettings({ ...DEFAULT_SETTINGS, ...saved.thieves }) ?? DEFAULT_SETTINGS);
     setRestored(true);
   }, []); // runs once
 
@@ -73,9 +81,9 @@ export default function Game() {
   useEffect(() => {
     if (!restored) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, setup, thieves }));
     } catch {}
-  }, [restored, lang, setup]);
+  }, [restored, lang, setup, thieves]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -116,6 +124,7 @@ export default function Game() {
   if (!restored) return null;
 
   const t = strings(lang);
+  const tt = thievesStrings(lang);
   const catName = (i: number) => categoryName(i, lang, CATEGORIES);
 
   const go = (s: Screen) => {
@@ -135,7 +144,38 @@ export default function Game() {
     goTo("/", "replace");
     go("home");
   };
+  const errorLine = error && (
+    <p className="err" role="alert">
+      {t[error]}
+    </p>
+  );
   const updateSetup = (patch: Partial<RoomSettings>) => setSetup((s) => ({ ...s, ...patch }));
+  const updateThieves = (patch: Partial<ThievesSettings>) => setThieves((s) => ({ ...s, ...patch }));
+  const setUp = (game: GameKind) => {
+    setKind(game);
+    go("setup");
+  };
+  const create = () => {
+    room.create(kind === "thieves" ? { game: "thieves", settings: thieves } : { game: "impostor", settings: setup }); // its address comes with its code
+    setError(null);
+    window.scrollTo(0, 0);
+  };
+  const howTo = (steps: string[]) => (
+    <details>
+      <summary>{t.howTitle}</summary>
+      <ol>
+        {steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+    </details>
+  );
+  const createButton = (
+    <div className="stack">
+      {errorLine}
+      <button onClick={create}>{t.createGame}</button>
+    </div>
+  );
 
   const back = (
     <div className="top">
@@ -144,16 +184,55 @@ export default function Game() {
       </button>
     </div>
   );
-  const errorLine = error && (
-    <p className="err" role="alert">
-      {t[error]}
-    </p>
-  );
 
   let body: ReactNode;
 
   if (inGame) {
     body = <RoomScreen t={t} lang={lang} room={room} onLeave={leave} />;
+  } else if (screen === "setup" && kind === "thieves") {
+    body = (
+      <>
+        {back}
+        <h2>{t.newGame}</h2>
+        <span className="h">{tt.mayor}</span>
+        <div className="chips">
+          {MAYORS.map((mayor) => (
+            <button key={mayor} aria-pressed={thieves.mayor === mayor} onClick={() => updateThieves({ mayor })}>
+              {tt.mayors[mayor][0]}
+            </button>
+          ))}
+        </div>
+        <p className="small mute">{tt.mayors[thieves.mayor][1]}</p>
+        <span className="h">{tt.thieves}</span>
+        <div className="chips">
+          {[1, 2, 3].map((n) => (
+            <button key={n} aria-pressed={thieves.thieves === n} onClick={() => updateThieves({ thieves: n })}>
+              {n}
+            </button>
+          ))}
+        </div>
+        {thieves.thieves > 1 && <p className="small mute">{tt.thievesCap}</p>}
+        <span className="h">{tt.roles}</span>
+        <div className="chips">
+          {EXTRA_ROLES.map((role) => (
+            <button key={role} aria-pressed={thieves[role]} onClick={() => updateThieves({ [role]: !thieves[role] })}>
+              {tt.role[role][0]}
+            </button>
+          ))}
+        </div>
+        {thieves.accomplice && <p className="small mute">{tt.accompliceFrom}</p>}
+        <span className="h">{tt.talk}</span>
+        <div className="chips">
+          {TALK_SECONDS.map((talk) => (
+            <button key={talk} aria-pressed={thieves.talk === talk} onClick={() => updateThieves({ talk })}>
+              {tt.minutes(talk / 60)}
+            </button>
+          ))}
+        </div>
+        {createButton}
+        {howTo(tt.how)}
+      </>
+    );
   } else if (screen === "setup") {
     body = (
       <>
@@ -185,18 +264,8 @@ export default function Game() {
           ))}
         </div>
         <p className="small mute">{t.modes[setup.mode][1]}</p>
-        <div className="stack">
-          {errorLine}
-          <button
-            onClick={() => {
-              room.create(setup); // its address comes with its code
-              setError(null);
-              window.scrollTo(0, 0);
-            }}
-          >
-            {t.createGame}
-          </button>
-        </div>
+        {createButton}
+        {howTo(t.how)}
       </>
     );
   } else if (screen === "join") {
@@ -224,41 +293,61 @@ export default function Game() {
       </>
     );
   } else {
-    const sample = wordText(SAMPLE, lang);
+    // The games: each opens its settings, where the game is created.
     body = (
       <>
-        <h1>{t.title}</h1>
-        <p className="mute">{t.tagline}</p>
-        <div className="deck" aria-hidden="true">
-          <span className="a">{sample}</span>
-          <span className="b">
-            <Mask />
-          </span>
-          <span className="c">{sample}</span>
+        <h1>{t.site}</h1>
+        <p className="mute">{t.siteTagline}</p>
+        {errorLine}
+        <div className="games">
+          <button className="game" onClick={() => setUp("impostor")}>
+            <span className="art">
+              <Mask />
+            </span>
+            <span>
+              <b>{t.title}</b>
+              <small>{t.tagline}</small>
+            </span>
+          </button>
+          <button className="game" onClick={() => setUp("thieves")}>
+            <span className="art">
+              <Moon />
+            </span>
+            <span>
+              <b>{tt.title}</b>
+              <small>{tt.tagline}</small>
+            </span>
+          </button>
         </div>
         <div className="stack">
-          {errorLine}
-          <button onClick={() => go("setup")}>{t.start}</button>
           <button className="ghost" onClick={() => go("join")}>
             {t.join}
           </button>
         </div>
-        <details>
-          <summary>{t.howTitle}</summary>
-          <ol>
-            {t.how.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        </details>
       </>
     );
   }
 
+  // The header names the game on screen, or the site.
+  const view = room.view;
+  const brand = inGame
+    ? view?.game === "thieves"
+      ? tt.title
+      : view
+        ? t.title
+        : t.site
+    : screen === "setup"
+      ? kind === "thieves"
+        ? tt.title
+        : t.title
+      : screen === "join"
+        ? t.site
+        : "";
+
   return (
     <>
       <header className="bar">
-        <span className="brand">{(inGame || screen !== "home") && t.title}</span>
+        <span className="brand">{brand}</span>
         <div className="langs" role="group" aria-label={t.language}>
           {LANGS.map((l) => (
             <button key={l.id} lang={l.id} title={l.name} aria-pressed={lang === l.id} onClick={() => setLang(l.id)}>

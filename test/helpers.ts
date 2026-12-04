@@ -3,18 +3,26 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { io as connect, type Socket } from "socket.io-client";
-import type { ClientToServer, Result, RoomSettings, RoomView, ServerToClient } from "../lib/protocol";
+import { GAMES, type ClientToServer, type Result, type RoomSettings, type RoomView, type ServerToClient } from "../lib/protocol";
+import type { ThievesSettings, ThievesView } from "../lib/thieves";
 import { startRooms, type RoomsOptions } from "../server/rooms";
 
 export type Phone = {
   id: string;
   socket: Socket<ServerToClient, ClientToServer>;
-  view: RoomView | null; // the latest room state this phone received
+  view: RoomView | null; // the latest Impostor room state this phone received
+  tv: ThievesView | null; // the latest Thieves & Police room state this phone received
   ended: string | null; // the code of the game the server said had ended
   until(check: (v: RoomView) => boolean, what: string, ms?: number): Promise<RoomView>;
+  untilT(check: (v: ThievesView) => boolean, what: string, ms?: number): Promise<ThievesView>;
   untilEnded(ms?: number): Promise<string>; // the code of the game that ended
   create(settings: RoomSettings): Promise<Result<{ code: string }>>;
-  join(code: string): Promise<Result>;
+  createThieves(settings: ThievesSettings): Promise<Result<{ code: string }>>;
+  join(code: string): Promise<Result>; // as today's pages, which can show every game
+  // Thieves & Police
+  setName(name: string | null): Promise<Result<{ name: string | null }>>;
+  pick(seat: number | null): void; // in the stage on this phone's screen
+  next(): void; // the host's Next, for the stage on its screen
   leave(code: string): Promise<void>; // resolves when the server confirms
   // Resolves once the server has handled everything this phone sent, and this phone has received what
   // that caused (socket.io keeps each connection's messages in order; joining "" changes nothing).
@@ -59,11 +67,17 @@ export async function startTestServer(options?: RoomsOptions) {
       id,
       socket,
       view: null,
+      tv: null,
       ended: null,
       until: (check, what, ms = 3000) => waitFor(() => (p.view && check(p.view) ? p.view : null), what, ms),
+      untilT: (check, what, ms = 3000) => waitFor(() => (p.tv && check(p.tv) ? p.tv : null), what, ms),
       untilEnded: (ms = 3000) => waitFor(() => p.ended, "the game to end", ms),
       create: (settings) => socket.emitWithAck("create", { player: id, settings }),
-      join: (code) => socket.emitWithAck("join", { player: id, code }),
+      createThieves: (settings) => socket.emitWithAck("create", { player: id, settings, game: "thieves" }),
+      join: (code) => socket.emitWithAck("join", { player: id, code, can: [...GAMES] }),
+      setName: (name) => socket.emitWithAck("name", { name }),
+      pick: (seat) => socket.emit("pick", { id: p.tv!.id, seat }),
+      next: () => socket.emit("next", p.tv!.id),
       leave: async (code) => {
         await socket.timeout(2000).emitWithAck("leave", { player: id, code });
       },
@@ -72,7 +86,8 @@ export async function startTestServer(options?: RoomsOptions) {
       },
     };
     socket.on("room", (v) => {
-      p.view = v;
+      if (v.game === "thieves") p.tv = v;
+      else p.view = v;
       for (const w of [...waiters]) w();
     });
     socket.on("ended", (a) => {
