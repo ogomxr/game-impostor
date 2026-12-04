@@ -32,7 +32,7 @@ async function createGame(host: Page) {
   await host.getByRole("button", { name: "Start a game" }).click();
   await host.getByRole("button", { name: "Create game" }).click();
   const code = host.locator(".codebox .code");
-  await expect(code).toHaveText(/^[2-9A-HJ-NP-Z]{4}$/);
+  await expect(code).toHaveText(/^[0-9A-Z]{4}$/); // 4 digits, or letters too on game servers before version 3
   return (await code.textContent())!;
 }
 
@@ -71,7 +71,7 @@ async function needsServerVersion(request: APIRequestContext, version = GAME_VER
 test("the pages connect to the game server address built into them", async ({ page }) => {
   const server = new URL(serverURL()).host;
   const socket = page.waitForEvent("websocket", { predicate: (ws) => ws.url().includes("/socket.io/") });
-  await page.goto("/?join=ZZZZ"); // a join link opens the game connection straight away
+  await page.goto("/?join=0000"); // a join link opens the game connection straight away
   const used = new URL((await socket).url()).host;
   expect(used, `the pages connect to ${used}: they were built for another game server address`).toBe(server);
 });
@@ -99,7 +99,7 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
   const byLink = await p.open(`/?join=${code}`);
   const byCode = await p.open();
   await byCode.getByRole("button", { name: "Join with a code" }).click();
-  await byCode.getByLabel("Game code").fill(code.toLowerCase());
+  await byCode.getByLabel("Game code").fill(`${code.slice(0, 2)} ${code.slice(2)}`); // as read out: "48 27"
   await byCode.getByRole("button", { name: "Join", exact: true }).click();
   const third = await p.open(`/?join=${code}`);
   const all = [host, byLink, byCode, third];
@@ -109,9 +109,8 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
   await host.getByRole("button", { name: "Deal the cards" }).click();
   for (const page of all) await expect(page.getByText("Round 1")).toBeVisible();
 
-  let starters = 0;
-  for (const page of all) starters += await page.getByText("You go first").count();
-  expect(starters, "exactly one phone goes first").toBe(1);
+  // Nobody is told to go first: anyone can start.
+  for (const page of all) await expect(page.getByText("You go first")).toHaveCount(0);
 
   await byCode.getByRole("button", { name: "Tap to see your card" }).click();
   await expect(byCode.locator(".front")).toContainText(/Your word|Impostor/);
@@ -119,7 +118,7 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
 });
 
 test("only the host deals the next round, and every phone gets it at once", async ({ phones: p, request }) => {
-  await needsServerVersion(request);
+  await needsServerVersion(request, 2);
   const [host, ...others] = await dealtGame(p, 3);
   for (const page of others) {
     await expect(page.getByText("Waiting for the host to deal the next round")).toBeVisible();
@@ -150,7 +149,7 @@ test("a player who taps Leave is out of the game, not just offline", async ({ ph
 });
 
 test("when the host ends the game, every phone goes back to the start screen", async ({ phones: p, request }) => {
-  await needsServerVersion(request);
+  await needsServerVersion(request, 2);
   const [host, ...others] = await dealtGame(p, 2);
   const dialog = host.getByRole("dialog", { name: "End the game for everyone?" });
   await host.getByRole("button", { name: "End game" }).click();
@@ -172,7 +171,7 @@ test("when the host ends the game, every phone goes back to the start screen", a
 test("coming back to a game that has ended says so, on the start screen", async ({ phones: p }) => {
   const page = await p.open();
   // As after the game server restarted: this tab's game no longer exists.
-  await page.evaluate(() => sessionStorage.setItem("impostor-room", "ZZZZ"));
+  await page.evaluate(() => sessionStorage.setItem("impostor-room", "0000"));
   await page.reload();
   await expect(page.locator(".err")).toHaveText("That game has ended. Start a new one or join another.");
   await page.getByRole("button", { name: "Start a game" }).click();
@@ -218,13 +217,20 @@ test("languages: only English and Mongolian, and the choice is remembered", asyn
   expect(p.errors).toEqual([]);
 });
 
-test("a wrong code shows an error", async ({ phones: p }) => {
+test("game codes are 4 digits", async ({ phones: p, request }) => {
+  await needsServerVersion(request, 3);
+  expect(await createGame(await p.open())).toMatch(/^[1-9]\d{3}$/);
+  expect(p.errors).toEqual([]);
+});
+
+test("the code field brings up the number pad, and a wrong code shows an error", async ({ phones: p }) => {
   const page = await p.open();
   await page.getByRole("button", { name: "Join with a code" }).click();
-  await page.getByLabel("Game code").fill("AB");
+  await expect(page.getByLabel("Game code")).toHaveAttribute("inputmode", "numeric");
+  await page.getByLabel("Game code").fill("12");
   await page.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(page.locator(".err")).toHaveText("That code doesn't look right.");
-  await page.getByLabel("Game code").fill("ZZZZ");
+  await expect(page.locator(".err")).toHaveText("Game codes have 4 digits.");
+  await page.getByLabel("Game code").fill("0000"); // codes start at 1000
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.locator(".err")).toHaveText("No game with that code is running.");
   expect(p.errors).toEqual([]);

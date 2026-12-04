@@ -110,7 +110,6 @@ function Round({ t, lang, room, v, banner, leave }: Part) {
           <SecretCard backLabel={t.tapToSee} impostor={v.card.impostor}>
             <CardFront t={t} lang={lang} card={v.card} mode={v.settings.mode} />
           </SecretCard>
-          {v.card.first && <p className="first">★ {t.youFirst}</p>}
         </div>
       ) : (
         <p className="note">{t.midRound}</p>

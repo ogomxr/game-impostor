@@ -11,7 +11,6 @@ import type { Server as HttpServer } from "node:http";
 import { Server, type Socket } from "socket.io";
 import { MIN_PLAYERS, makeCard, maxImpostors, pairPool, shuffle, type Card } from "../lib/engine";
 import {
-  CODE_ALPHABET,
   CODE_LENGTH,
   MAX_ROOM_PLAYERS,
   normalizeCode,
@@ -24,7 +23,7 @@ import {
 } from "../lib/protocol";
 
 const OFFLINE_REMOVE_MS = 15 * 60_000; // default: a phone offline this long is taken out of the room
-const MAX_ROOMS = 5000;
+const MAX_ROOMS = 5000; // fewer than the 9,000 game codes, so newCode always finds a free one
 
 type Player = { sockets: Set<string>; removeTimer: NodeJS.Timeout | null };
 type Room = {
@@ -42,7 +41,6 @@ type SocketData = { room?: string; player?: string };
 type ClientSocket = Socket<ClientToServer, ServerToClient, Record<string, never>, SocketData>;
 
 const random = () => randomInt(2 ** 32) / 2 ** 32;
-const pick = <T>(items: T[]) => items[Math.floor(random() * items.length)];
 const isId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);
 
 export type RoomsOptions = {
@@ -105,10 +103,10 @@ export function startRooms(
   const isOnline = (p: Player) => p.sockets.size > 0;
   const onlineIds = (room: Room) => [...room.players].filter(([, p]) => isOnline(p)).map(([id]) => id);
 
+  // 4 digits, 1000 to 9999
   function newCode() {
     for (;;) {
-      let code = "";
-      for (let i = 0; i < CODE_LENGTH; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+      const code = String(randomInt(10 ** (CODE_LENGTH - 1), 10 ** CODE_LENGTH));
       if (!rooms.has(code)) return code;
     }
   }
@@ -152,10 +150,7 @@ export function startRooms(
     const order = shuffle([...ids], random);
     const k = Math.min(room.settings.impostors, maxImpostors(ids.length));
     const impostors = new Set(order.slice(0, k));
-    // Who goes first: someone with the word, or in Undercover anyone, because undercover players
-    // don't know it themselves (otherwise going first would tell them they're safe).
-    const first = pick(room.settings.mode === 2 ? order : order.slice(k));
-    room.cards = new Map(ids.map((id) => [id, makeCard(room.settings.mode, word, alt, impostors.has(id), id === first)]));
+    room.cards = new Map(ids.map((id) => [id, makeCard(room.settings.mode, word, alt, impostors.has(id))]));
     room.impostors = k;
     room.round += 1;
   }

@@ -8,10 +8,11 @@ import { CATEGORY_COUNT, type Card, type Mode } from "./engine";
 // live check can tell that the live server is still the previous one (see e2e/game.spec.ts).
 //   1  everyone tapped Next round
 //   2  the host deals every round, and the game ends when the host leaves; no With hint mode
-export const GAME_VERSION = 2;
+//   3  game codes are 4 digits; no card says who goes first
+export const GAME_VERSION = 3;
 
+// Game codes are 4 digits, 1000 to 9999, so phones type them on the number pad.
 export const CODE_LENGTH = 4;
-export const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // no 0/O or 1/I to avoid typos
 export const MAX_ROOM_PLAYERS = 30;
 
 export type RoomSettings = { impostors: number; category: number; mode: Mode };
@@ -72,4 +73,6 @@ export interface ServerToClient {
   ended: (a: { code: string }) => void;
 }
 
+// A typed code without spaces or dashes. Letters stay: game servers before version 3 made codes with
+// letters, and new pages meet such a server while Render deploys (the live check plays against it).
 export const normalizeCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "");

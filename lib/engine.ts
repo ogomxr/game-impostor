@@ -8,7 +8,8 @@ export type Mode = 0 | 2;
 export const MODES: readonly Mode[] = [0, 2];
 
 // What one player sees on their card. In Undercover the impostor gets a normal-looking card with the other word.
-export type Card = { first: boolean } & ({ impostor: false; word: Word } | { impostor: true });
+// Cards no longer say who goes first: anyone can start. Pages from before read the missing `first` as no.
+export type Card = { impostor: false; word: Word } | { impostor: true };
 
 // 0 = Mixed (all categories), 1..n = CATEGORIES[i - 1]
 export const CATEGORY_COUNT = CATEGORIES.length + 1;
@@ -28,8 +29,8 @@ export function pairPool(category: number): readonly Pair[] {
   return category === 0 ? CATEGORIES.flatMap((c) => c.pairs) : CATEGORIES[category - 1].pairs;
 }
 
-export function makeCard(mode: Mode, word: Word, alt: Word, impostor: boolean, first: boolean): Card {
-  if (!impostor) return { first, impostor: false, word };
-  if (mode === 2) return { first, impostor: false, word: alt };
-  return { first, impostor: true };
+export function makeCard(mode: Mode, word: Word, alt: Word, impostor: boolean): Card {
+  if (!impostor) return { impostor: false, word };
+  if (mode === 2) return { impostor: false, word: alt };
+  return { impostor: true };
 }

@@ -177,11 +177,11 @@ export default function Game() {
             className="codeInput"
             value={joinInput}
             onChange={(e) => setJoinInput(e.target.value)}
+            inputMode="numeric"
             maxLength={CODE_LENGTH + 2}
             autoComplete="off"
-            autoCapitalize="characters"
             spellCheck={false}
-            placeholder="K7QM"
+            placeholder="4827"
             aria-label={t.gameCode}
           />
           <p className="err" role="alert">

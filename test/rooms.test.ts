@@ -60,9 +60,9 @@ const pairOf = (phones: Phone[]) => [...new Set(phones.map(cardOf).map(wordOf))]
 const closed = (p: Phone) => new Promise<string>((resolve) => p.socket.once("disconnect", resolve));
 
 describe("creating and joining", () => {
-  it("creates a room with a 4-character code; the creator is host in the lobby", async () => {
+  it("creates a room with a 4-digit code, 1000 to 9999; the creator is host in the lobby", async () => {
     const { code, host } = await lobby(1);
-    assert.match(code, /^[2-9A-HJ-NP-Z]{4}$/);
+    assert.match(code, /^[1-9]\d{3}$/);
     assert.equal(host.view?.round, 0);
     assert.equal(host.view?.host, true);
     assert.equal(host.view?.hostOnline, true);
@@ -90,18 +90,18 @@ describe("creating and joining", () => {
     assert.equal(players[0].view?.settings.mode, 0);
     const impostors = players.map(cardOf).filter((c) => c.impostor);
     assert.equal(impostors.length, 2);
-    for (const c of impostors) assert.deepEqual(Object.keys(c).sort(), ["first", "impostor"], "no word and no hint");
+    for (const c of impostors) assert.deepEqual(Object.keys(c).sort(), ["impostor"], "no word and no hint");
   });
 
   it("an unknown code fails with not_found", async () => {
     const p = await server.phone();
-    assert.deepEqual(await p.join("ZZZZ"), { ok: false, error: "not_found" });
+    assert.deepEqual(await p.join("0000"), { ok: false, error: "not_found" });
   });
 
-  it("adds whoever joins, case-insensitively, and everyone sees the count", async () => {
+  it("adds whoever joins, also with a space in the code, and everyone sees the count", async () => {
     const { code, players } = await lobby(2);
     const third = await server.phone();
-    assert.deepEqual(await third.join(code.toLowerCase()), { ok: true });
+    assert.deepEqual(await third.join(`${code.slice(0, 2)} ${code.slice(2)}`), { ok: true });
     await allSee([...players, third], (v) => v.players === 3 && v.online === 3, "3 joined");
     assert.deepEqual(
       [...players, third].map((p) => p.view?.host),
@@ -137,35 +137,20 @@ describe("dealing", () => {
   });
 
   for (const n of [3, 4, 5, 6, 7, 12]) {
-    it(`${n} players: the right number of impostors, one non-impostor goes first, one shared word`, async () => {
+    it(`${n} players: the right number of impostors, one shared word, and nobody told to go first`, async () => {
       const { players } = await dealt(n, { impostors: 3, category: 0, mode: 0 });
       const cards = players.map(cardOf);
       const expected = Math.min(3, maxImpostors(n));
       assert.equal(cards.filter((c) => c.impostor).length, expected, "impostor count");
       assert.equal(players[0].view?.impostors, expected, "impostor count shown");
-      const first = cards.filter((c) => c.first);
-      assert.equal(first.length, 1, "exactly one starter");
-      assert.equal(first[0].impostor, false, "the starter is not an impostor");
       assert.equal(new Set(cards.filter((c) => !c.impostor).map(wordOf)).size, 1, "one shared word");
+      for (const c of cards) assert.deepEqual(Object.keys(c).sort(), c.impostor ? ["impostor"] : ["impostor", "word"]);
     });
   }
 
   it("Classic: impostors get no word", async () => {
     const { players } = await dealt(5, { impostors: 2, category: 0, mode: 0 });
-    for (const c of players.map(cardOf)) if (c.impostor) assert.deepEqual(Object.keys(c).sort(), ["first", "impostor"]);
-  });
-
-  it("Undercover: anyone may go first, the undercover player too, since they don't know", async () => {
-    const { host, players } = await dealt(3, { impostors: 1, category: 0, mode: 2 });
-    let undercoverFirst = false;
-    for (let round = 1; round <= 40 && !undercoverFirst; round++) {
-      const cards = players.map(cardOf);
-      const counts = new Map<string, number>();
-      for (const c of cards) counts.set(wordOf(c)!, (counts.get(wordOf(c)!) ?? 0) + 1);
-      undercoverFirst = cards.some((c) => c.first && counts.get(wordOf(c)!) === 1);
-      if (!undercoverFirst) await nextRound(host, players);
-    }
-    assert.ok(undercoverFirst, "in 40 rounds the undercover player went first at least once");
+    for (const c of players.map(cardOf)) if (c.impostor) assert.deepEqual(Object.keys(c).sort(), ["impostor"]);
   });
 
   it("Undercover: the impostor's card looks normal but has the other word", async () => {

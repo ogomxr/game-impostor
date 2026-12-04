@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CATEGORY_COUNT, MODES, makeCard, maxImpostors, pairPool, shuffle } from "../lib/engine";
 import { LANGS, categoryName, strings, wordText } from "../lib/i18n";
-import { CODE_ALPHABET, normalizeCode, parseSettings } from "../lib/protocol";
+import { normalizeCode, parseSettings } from "../lib/protocol";
 import { CATEGORIES, type Word } from "../lib/words";
 
 const A: Word = ["Apple", "Алим"];
@@ -24,10 +24,10 @@ describe("rules", () => {
   });
 
   it("makes the right card for each mode", () => {
-    assert.deepEqual(makeCard(0, A, B, false, true), { first: true, impostor: false, word: A });
-    assert.deepEqual(makeCard(0, A, B, true, false), { first: false, impostor: true });
-    assert.deepEqual(makeCard(2, A, B, true, false), { first: false, impostor: false, word: B });
-    assert.deepEqual(makeCard(2, A, B, false, false), { first: false, impostor: false, word: A });
+    assert.deepEqual(makeCard(0, A, B, false), { impostor: false, word: A });
+    assert.deepEqual(makeCard(0, A, B, true), { impostor: true });
+    assert.deepEqual(makeCard(2, A, B, true), { impostor: false, word: B });
+    assert.deepEqual(makeCard(2, A, B, false), { impostor: false, word: A });
   });
 
   it("reads settings, and makes With hint (gone) Classic", () => {
@@ -93,14 +93,10 @@ describe("word list", () => {
 });
 
 describe("room codes", () => {
-  it("use 32 distinct characters, without look-alikes 0/O and 1/I", () => {
-    assert.equal(new Set(CODE_ALPHABET).size, 32);
-    assert.doesNotMatch(CODE_ALPHABET, /[01OI]/);
-  });
-
   it("normalize typed input", () => {
-    assert.equal(normalizeCode(" k7-qm "), "K7QM");
-    assert.equal(normalizeCode("ab cd"), "ABCD");
+    assert.equal(normalizeCode(" 48 27 "), "4827");
+    assert.equal(normalizeCode("48-27"), "4827");
+    assert.equal(normalizeCode(" k7-qm "), "K7QM", "codes from game servers before version 3 had letters");
   });
 });
 
