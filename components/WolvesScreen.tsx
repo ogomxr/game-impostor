@@ -17,6 +17,7 @@ import {
   MIN_PLAYERS,
   NAME_MAX,
   ROLES,
+  SPECIALS,
   TURN_ROLE,
   castFor,
   nightSteps,
@@ -27,8 +28,11 @@ import {
   type Step,
   type WolvesView,
 } from "@/lib/wolves";
+import { rulesStrings } from "@/lib/i18n-rules";
+import { Explainer } from "./Explainer";
 import { ConfirmEnd, Invite, Moon, Spinner } from "./Parts";
 import { Disguise, RoleArt } from "./RoleArt";
+import { RoleRules } from "./RoleRules";
 import { SecretCard } from "./SecretCard";
 import type { useRoom } from "./useRoom";
 import { useVoice } from "./useVoice";
@@ -176,6 +180,7 @@ function Lobby({ g }: { g: G }) {
           <WaitHost g={g} text={tt.waitDeal} />
         )}
       </div>
+      <Watch g={g} />
       <details>
         <summary>{t.howTitle}</summary>
         <ol>
@@ -199,6 +204,7 @@ function Cards({ g }: { g: G }) {
           <div className="dealt">
             <RoleCard g={g} />
           </div>
+          <MyRole g={g} />
           <p className="center mute">{tt.lookAtCard}</p>
         </>
       ) : g.screen ? (
@@ -804,7 +810,7 @@ function RoleStrip({ g }: { g: G }) {
   const role = v.role;
   if (!role) return null;
   const known = role === "wolf" || role === "traitor" ? mates(g) : [];
-  return (
+  const strip = (
     <button className={"strip" + (open ? " on" : "")} aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? (
         <>
@@ -828,7 +834,54 @@ function RoleStrip({ g }: { g: G }) {
       )}
     </button>
   );
+  return (
+    <>
+      {strip}
+      {open && <MyRole g={g} />}
+    </>
+  );
 }
+
+// "What does my role do?": the rules of this player's role, and of who wins.
+function MyRole({ g }: { g: G }) {
+  const { v } = g;
+  const [open, setOpen] = useState(false);
+  if (!v.role) return null;
+  return (
+    <div className="center">
+      <button className="link" onClick={() => setOpen(true)}>
+        {rulesStrings(g.lang).myRole}
+      </button>
+      {open && (
+        <RoleRules
+          lang={g.lang}
+          role={v.role}
+          name={<RoleName g={g} role={v.role} />}
+          mayor={v.settings.mayor}
+          roles={gameRoles(v)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// "Watch how to play": the rules as a short animated show, for the roles this game has.
+function Watch({ g }: { g: G }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="stack">
+      <button className="ghost watch" onClick={() => setOpen(true)}>
+        {rulesStrings(g.lang).watch}
+      </button>
+      {open && <Explainer lang={g.lang} mayor={g.v.settings.mayor} roles={gameRoles(g.v)} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+// The roles this game has: those dealt, or before the deal those the settings allow.
+const gameRoles = (v: WolvesView): Role[] =>
+  v.cast ? ROLES.filter((r) => v.cast![r] > 0) : ["wolf", ...SPECIALS.filter((r) => v.settings[r]), "villager"];
 
 // The witch's potions still full, for the witch and the mayor.
 function Potions({ g }: { g: G }) {

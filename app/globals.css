@@ -864,6 +864,690 @@ main:has(.tv) {
   color: var(--btn);
 }
 
+/* ---- Werewolf's rules: "What does my role do?" (RoleRules.tsx) */
+.rules {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  text-align: left;
+}
+.rules > div {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  padding: 22px 20px 14px;
+}
+.rules > div > :not(.roleArt) {
+  position: relative;
+}
+.rules .roleArt {
+  top: 140px;
+  width: 72%;
+  opacity: 0.07;
+}
+.rules small,
+.rules .team {
+  text-align: center;
+}
+.rules small {
+  opacity: 0.7;
+}
+.rules .team {
+  margin: 4px 0 2px;
+  color: var(--btn);
+  font-weight: 750;
+}
+.rules h4 {
+  margin: 14px 0 2px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.rules ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.rules li {
+  margin: 5px 0;
+  line-height: 1.4;
+}
+.rules .winLine {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 246, 234, 0.09);
+}
+.rules .winLine b {
+  color: var(--btn);
+}
+.rules .stack {
+  margin-top: 16px;
+  gap: 8px;
+}
+button.watch::before {
+  content: "";
+  display: inline-block;
+  margin-right: 10px;
+  border-left: 11px solid currentColor;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  vertical-align: -1px;
+}
+
+/* ---- Werewolf's animated rules (Explainer.tsx): over the whole screen, a picture and its caption */
+.explainer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 12px)
+    calc(env(safe-area-inset-left) + 12px);
+  background: #10121f;
+  color: #fff6ea;
+  overflow: hidden;
+}
+.explainer[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "top" "bars" "stage" "text" "controls";
+  gap: 10px;
+}
+.explainer::backdrop {
+  background: #10121f;
+}
+.explainer button {
+  width: auto;
+  min-height: 0;
+}
+.xTop {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.xChapters {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px;
+}
+.xChapters::-webkit-scrollbar {
+  display: none;
+}
+.xChapters button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: 99px;
+  background: rgba(255, 246, 234, 0.1);
+  color: #fff6ea;
+  font-size: 14px;
+}
+.xChapters button[aria-current] {
+  background: #fff6ea;
+  color: #10121f;
+}
+.xChapters button.key {
+  color: #ffd23f;
+  box-shadow: inset 0 0 0 2px #ffd23f;
+}
+.xChapters button.key[aria-current] {
+  background: #ffd23f;
+  color: #10121f;
+}
+.xStar {
+  width: 15px;
+  height: 15px;
+}
+.xTools {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.explainer .xIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 99px;
+  background: rgba(255, 246, 234, 0.12);
+  color: #fff6ea;
+}
+.explainer .xIcon svg {
+  width: 22px;
+  height: 22px;
+}
+.explainer .xIcon.big {
+  width: 62px;
+  height: 62px;
+  background: #ffd23f;
+  color: #10121f;
+}
+.explainer .xIcon.big svg {
+  width: 28px;
+  height: 28px;
+}
+.explainer .xIcon:disabled {
+  opacity: 0.3;
+}
+.xBars {
+  grid-area: bars;
+  display: flex;
+  gap: 4px;
+}
+.xBars span {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 246, 234, 0.22);
+}
+.xBars i {
+  display: block;
+  height: 100%;
+  background: #fff6ea;
+  transform-origin: left;
+}
+.xBars i.run {
+  animation: xfill linear both;
+}
+@keyframes xfill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.xStage {
+  grid-area: stage;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  cursor: pointer;
+}
+.xStage svg {
+  display: block;
+  width: min(100cqw, 160cqh);
+  height: auto;
+  aspect-ratio: 400 / 250;
+  border-radius: 18px;
+}
+.xText {
+  grid-area: text;
+  justify-self: center;
+  width: 100%;
+  max-width: 820px;
+  height: 8.6em;
+  overflow-y: auto;
+  text-align: center;
+  font-size: clamp(19px, 2vh + 6px, 38px);
+}
+.xCall {
+  margin: 0 0 6px;
+  font-size: 0.68em;
+  color: #ffd23f;
+  text-wrap: balance;
+}
+.xWho {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  font-size: 0.85em;
+  font-weight: 700;
+  color: #a9abc8;
+}
+.xWho svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.xCall q {
+  font-style: italic;
+  font-weight: 650;
+}
+.xCaption {
+  margin: 0;
+  font-weight: 750;
+  line-height: 1.28;
+  text-wrap: balance;
+}
+.xControls {
+  grid-area: controls;
+  justify-self: center;
+  width: 100%;
+  max-width: 820px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.xPlay {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.xMayor {
+  display: grid;
+  gap: 3px;
+}
+.xMayor small {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a9abc8;
+}
+.xMayor span {
+  display: flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: rgba(255, 246, 234, 0.1);
+}
+.xMayor button {
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 99px;
+  background: none;
+  color: #fff6ea;
+  font-size: 14px;
+}
+.xMayor button[aria-pressed="true"] {
+  background: #fff6ea;
+  color: #10121f;
+}
+/* wide screens, such as a TV or a phone on its side: the picture beside its caption */
+@media (min-aspect-ratio: 4/3) {
+  .explainer[open] {
+    grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "top top" "bars bars" "stage text" "stage controls";
+    column-gap: 28px;
+  }
+  .xText {
+    align-self: center;
+    height: auto;
+    max-height: 100%;
+    text-align: left;
+    font-size: clamp(18px, 1.1vw + 1vh + 4px, 44px);
+  }
+  .xControls {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+}
+
+/* the picture */
+.stage text {
+  font-family: var(--font);
+}
+.stage .nightOnly {
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+.stage.night .nightOnly {
+  opacity: 1;
+}
+.stage .dayOnly {
+  transition: opacity 1s ease;
+}
+.stage.night .dayOnly {
+  opacity: 0;
+}
+.stage .sun {
+  fill: #ffd23f;
+}
+.stage .star {
+  fill: #fff;
+  animation: twinkle 2.4s ease-in-out infinite alternate;
+}
+@keyframes twinkle {
+  to {
+    opacity: 0.25;
+  }
+}
+.stage .hill {
+  fill: #6dbb5e;
+}
+.stage .hill.dark {
+  fill: #17251e;
+}
+.stage .beam {
+  fill: url(#xp-beam);
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+.stage .beam.on {
+  opacity: 1;
+}
+.stage .person {
+  transition:
+    opacity 0.8s ease,
+    filter 0.8s ease;
+}
+.stage .person.dead {
+  opacity: 0.2;
+  filter: grayscale(1);
+}
+.stage .grave {
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+.stage .grave.on {
+  opacity: 1;
+}
+.stage .grave path {
+  fill: #9aa0ad;
+  stroke: #1c1311;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.stage .grave .cross {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.stage .shadow {
+  fill: rgba(0, 0, 0, 0.22);
+}
+.stage .body,
+.stage .head,
+.stage .ears {
+  fill: #fff6ea;
+  stroke: #1c1311;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  transition: fill 0.6s;
+}
+.stage .ears {
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+.stage .wolf .ears {
+  opacity: 1;
+}
+.stage .wolf .body {
+  fill: #f2c9bd;
+}
+.stage .eyes circle {
+  fill: #1c1311;
+  transition: fill 0.4s;
+}
+.stage.night .wolf:not(.asleep) .eyes circle {
+  fill: #ffb800;
+}
+.stage .eyes,
+.stage .shut,
+.stage .xeyes {
+  transition: opacity 0.3s;
+}
+.stage .shut,
+.stage .xeyes {
+  fill: none;
+  stroke: #1c1311;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0;
+}
+.stage .asleep .eyes,
+.stage .dead .eyes {
+  opacity: 0;
+}
+.stage .asleep .shut,
+.stage .dead .xeyes {
+  opacity: 1;
+}
+.stage .zz {
+  fill: #cfd3ff;
+  font-size: 10px;
+  font-weight: 800;
+  animation: twinkle 1.4s ease-in-out infinite alternate;
+}
+.stage .card rect {
+  fill: #ffd23f;
+  stroke: #1c1311;
+  stroke-width: 1.3;
+}
+.stage .card text {
+  fill: #1c1311;
+  font-size: 12px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+.stage .badge {
+  color: #fff;
+}
+.stage .badge circle {
+  stroke: #fff6ea;
+  stroke-width: 1.6;
+}
+.stage .badge.good circle {
+  fill: #2f6fd0;
+}
+.stage .badge.bad circle {
+  fill: #d33a2c;
+}
+.stage .kill path {
+  stroke: #ff3b30;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+.stage .shield {
+  fill: rgba(62, 207, 110, 0.16);
+  stroke: #3ecf6e;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+.stage .heart {
+  fill: #3ecf6e;
+  stroke: #fff;
+  stroke-width: 1;
+}
+.stage .drop {
+  fill: #a35bff;
+  stroke: #fff;
+  stroke-width: 1;
+}
+.stage .talk path,
+.stage .talk rect {
+  fill: #fff;
+  stroke: #1c1311;
+  stroke-width: 1.1;
+}
+.stage .talk circle {
+  fill: #1c1311;
+}
+.stage .ring {
+  fill: none;
+  stroke: #ffd23f;
+  stroke-width: 2.6;
+}
+.stage .tag rect {
+  stroke: #fff;
+  stroke-width: 1.2;
+}
+.stage .tag.wolf rect {
+  fill: #d33a2c;
+}
+.stage .tag.ok rect {
+  fill: #2f9e5a;
+}
+.stage .tag text {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  text-anchor: middle;
+}
+.stage .count circle {
+  fill: #fff6ea;
+  stroke: #1c1311;
+  stroke-width: 1.3;
+}
+.stage .count text {
+  fill: #1c1311;
+  font-size: 11px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+.stage .line path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.stage .line .end {
+  stroke: none;
+}
+.stage .line.kill path {
+  stroke: #ff3b30;
+}
+.stage .line.kill .end {
+  fill: #ff3b30;
+}
+.stage .line.check path {
+  stroke: #ffd23f;
+  stroke-width: 2.4;
+}
+.stage .line.check .end {
+  fill: #ffd23f;
+}
+.stage .line.sees path {
+  stroke: #c39bff;
+}
+.stage .line.sees .end {
+  fill: #c39bff;
+}
+.stage .line.poison path {
+  stroke: #b77bff;
+}
+.stage .line.poison .end {
+  fill: #b77bff;
+}
+.stage .line.shot path {
+  stroke: #1c1311;
+  stroke-width: 2.4;
+}
+.stage .line.shot .end {
+  fill: #ff9f1a;
+}
+.stage .line.vote path {
+  stroke: #1c1311;
+  stroke-width: 1.3;
+  opacity: 0.8;
+}
+.stage .line.vote .end {
+  fill: #1c1311;
+}
+.stage .score .box {
+  fill: rgba(16, 18, 31, 0.85);
+}
+.stage .score .n,
+.stage .score .sign {
+  fill: #fff6ea;
+  font-size: 26px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+.stage .score .sign.bad {
+  fill: #ff6b5c;
+}
+.stage .score .bad {
+  color: #ff6b5c;
+}
+.stage .score .good {
+  color: #8ab8ff;
+}
+.stage .score .label {
+  fill: #1c1311;
+  font-size: 10px;
+  font-weight: 800;
+  text-anchor: middle;
+}
+.stage.night .score .label {
+  fill: #e9e7f5;
+}
+.stage .banner rect {
+  stroke: #fff;
+  stroke-width: 2;
+}
+.stage .banner.village rect {
+  fill: #2f6fd0;
+}
+.stage .banner.wolves rect {
+  fill: #d33a2c;
+}
+.stage .banner text {
+  fill: #fff;
+  font-size: 19px;
+  font-weight: 900;
+  text-anchor: middle;
+}
+.stage .phone {
+  fill: #1c1311;
+  stroke: #fff6ea;
+  stroke-width: 1.4;
+}
+.stage .screen {
+  fill: #ffd23f;
+}
+.stage .waves path {
+  fill: none;
+  stroke: #ffd23f;
+  stroke-width: 2;
+  stroke-linecap: round;
+  animation: twinkle 0.6s ease-in-out infinite alternate;
+}
+.stage .waves path + path {
+  animation-delay: 0.3s;
+}
+.stage .host .body {
+  fill: #ffe7a1;
+}
+.stage .host .sash {
+  fill: none;
+  stroke: #d33a2c;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.stage .host .crown {
+  fill: #ffd23f;
+  stroke: #1c1311;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+/* things appearing: popping in, lines drawing themselves */
+.stage .pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xpop 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+@keyframes xpop {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+.stage .draw {
+  stroke-dasharray: 1;
+  animation: xdraw 0.7s ease-out backwards;
+}
+@keyframes xdraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dealt,
   .card,
@@ -879,5 +1563,10 @@ main:has(.tv) {
   }
   .spin {
     animation-duration: 2s;
+  }
+  .stage *,
+  .explainer button {
+    animation: none;
+    transition: none;
   }
 }

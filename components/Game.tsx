@@ -9,6 +9,8 @@ import { DEFAULT_SETTINGS, SPECIALS, TALK_SECONDS, parseWolvesSettings, type May
 import { gameAt, gamePath } from "@/lib/address";
 import { LANGS, categoryName, strings, type Lang } from "@/lib/i18n";
 import { wolvesStrings } from "@/lib/i18n-wolves";
+import { rulesStrings } from "@/lib/i18n-rules";
+import { Explainer } from "./Explainer";
 import { RoleArt } from "./RoleArt";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
@@ -46,6 +48,7 @@ export default function Game() {
   const [wolves, setWolves] = useState<WolvesSettings>(DEFAULT_SETTINGS); // Wolves'
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
+  const [watching, setWatching] = useState(false); // Werewolf's animated rules are open
   // At a game's address, or in a game on its way to or from one (just created, or just left with Back).
   const inGame = at !== null || room.code !== null || room.creating;
 
@@ -229,6 +232,19 @@ export default function Game() {
           ))}
         </div>
         {createButton}
+        <div className="stack">
+          <button className="ghost watch" onClick={() => setWatching(true)}>
+            {rulesStrings(lang).watch}
+          </button>
+        </div>
+        {watching && (
+          <Explainer
+            lang={lang}
+            mayor={wolves.mayor}
+            roles={["wolf", ...SPECIALS.filter((r) => wolves[r]), "villager"]}
+            onClose={() => setWatching(false)}
+          />
+        )}
         {howTo(tt.how)}
       </>
     );

@@ -90,6 +90,23 @@ export function RoleArt({ role, className, bold = false }: { role: Role; classNa
   );
 }
 
+// The same drawing inside another picture (the animated rules, Explainer.tsx): `size` units wide,
+// centred on (x, y).
+export function RoleGlyph({ role, x = 0, y = 0, size }: { role: Role; x?: number; y?: number; size: number }) {
+  return (
+    <g
+      transform={`translate(${x - size / 2} ${y - size / 2}) scale(${size / 100})`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {DRAWINGS[role]}
+    </g>
+  );
+}
+
 const ALPHABETS = { en: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", mn: "АБВГДЕЁЖЗИЙКЛМНОӨПРСТУҮФХЦЧШЫЭЮЯ" };
 
 // `word` written in capitals somewhere among `length` letters: the others are random letters, drawn

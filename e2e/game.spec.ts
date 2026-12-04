@@ -327,6 +327,58 @@ test("the start page lists the games, and each remembers its settings", async ({
 
 // ---- Werewolf (Wolves in the code)
 
+test("Werewolf's animated rules: chapters, the mayor's calls, and who wins", async ({ phones: p }) => {
+  const page = await p.open();
+  await wolves(page).click();
+  await page.getByRole("button", { name: "Doctor" }).click(); // a game without the doctor
+  await page.getByRole("button", { name: "Watch how to play" }).click();
+  const show = page.getByRole("dialog", { name: "Watch how to play" });
+  const caption = show.locator(".xCaption");
+  await expect(caption).toHaveText(/^Werewolf: a village of friends/);
+  await expect(page.locator("html")).toHaveCSS("overflow", "hidden"); // the page behind stays still
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(caption).toHaveText(/^Everyone gets a secret card/);
+  await expect(show.locator(".xCall")).toHaveText("The app saysEveryone, look at your card."); // the quotation marks are drawn by <q>
+  await page.keyboard.press("ArrowLeft");
+  await expect(caption).toHaveText(/^Werewolf: a village of friends/);
+
+  // The night with a host reading out the calls: the captions follow.
+  await show.getByRole("button", { name: "Night", exact: true }).click();
+  await expect(caption).toContainText("The app calls each role in turn");
+  await show.getByRole("button", { name: "A host" }).click();
+  await expect(caption).toContainText("The mayor calls each role in turn");
+  await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outThe village sleeps\./);
+
+  // Who wins: the village once every werewolf is out, the werewolves once they're as many as the rest.
+  await show.getByRole("button", { name: "Who wins" }).click();
+  await expect(caption).toHaveText(/^Two ways to win/);
+  await expect(show.locator(".score .n")).toHaveText(["3", "7"]);
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(show.locator(".banner")).toHaveText("The village wins!");
+  await expect(show.locator(".score .n")).toHaveText(["0", "7"]);
+  for (const [n, others] of [
+    [2, "5"],
+    [1, "4"],
+    [1, "3"],
+  ] as const) {
+    for (let i = 0; i < n; i++) await show.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(show.locator(".score .n")).toHaveText(["3", others]);
+  }
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(show.locator(".banner")).toHaveText("The werewolves win!");
+
+  // The doctor's scene isn't in this game's show; Escape closes it.
+  await show.getByRole("button", { name: "Night", exact: true }).click();
+  for (let i = 0; i < 8; i++) {
+    await expect(caption).not.toContainText("doctor");
+    await show.getByRole("button", { name: "Next", exact: true }).click();
+  }
+  await page.keyboard.press("Escape");
+  await expect(show).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create game" })).toBeVisible();
+  expect(p.errors).toEqual([]);
+});
+
 type Seat = { page: Page; name: string };
 
 // The row for this player among the choices. Rows also list who chose them, so by the name a row starts with.
@@ -374,6 +426,20 @@ test("Werewolf: a whole game, with the host as the mayor", async ({ phones: p, r
   await host.getByRole("button", { name: "Deal the cards" }).click();
   const { wolf, seer, witch, villager } = await lookAtCards(players);
   const everyone = [host, ...players.map((x) => x.page)];
+  // Under the card: what the role does, and its scene of the animated rules, with this game's mayor.
+  await witch.page.getByRole("button", { name: "What does my role do?" }).click();
+  const sheet = witch.page.getByRole("dialog", { name: "What does my role do?" });
+  await expect(sheet).toContainText("Team: the village");
+  await expect(sheet).toContainText("Your saving potion saves that person.");
+  await expect(sheet).toContainText("You win when every werewolf is out");
+  await sheet.getByRole("button", { name: "Watch it animated" }).click();
+  const show = witch.page.getByRole("dialog", { name: "Watch how to play" });
+  await expect(show.locator(".xCaption")).toHaveText("The witch sees who the werewolves chose.");
+  await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outWitch, wake up\./); // the quotation marks are drawn by <q>
+  await show.getByRole("button", { name: "Close" }).click();
+  await expect(show).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
   // The mayor sees every role; nobody else does.
   await expect(host.locator(".roster li", { hasText: wolf.name })).toContainText("Werewolf");
   await expect(host.locator(".roster li", { hasText: seer.name })).toContainText("Seer");
@@ -415,6 +481,7 @@ test("Werewolf: a whole game, with the host as the mayor", async ({ phones: p, r
   await expect(seer.page.locator(".roster")).not.toContainText("Werewolf"); // roles stay hidden by day
   await seer.page.getByRole("button", { name: "Tap to see your role" }).click();
   await expect(seer.page.locator(".strip")).toContainText(`${wolf.name} is a werewolf!`);
+  await expect(seer.page.getByRole("button", { name: "What does my role do?" })).toBeVisible();
   await witch.page.getByRole("button", { name: "Tap to see your role" }).click();
   await expect(witch.page.locator(".strip")).toContainText("Potions left: poison");
   await host.getByRole("button", { name: "Start the vote" }).click();
