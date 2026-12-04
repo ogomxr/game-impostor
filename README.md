@@ -5,7 +5,7 @@ Free, no ads, no accounts. English or Mongolian.
 
 ## How to play
 
-Everyone uses their own phone. The host creates a game and gets a 4-digit code and a QR code. Friends scan the QR code (or type the code) and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
+Everyone uses their own phone. The host creates a game, which gets a 4-digit code and its own address, such as ominigames.vercel.app/4209. Friends scan the QR code, which opens that address, or type the code, and are added to the game automatically. There are no seats. The lobby shows how many people have joined, and the host taps **Deal the cards** once everyone is in.
 
 The host runs the game. After each round the host taps **Next round**, and every phone gets its new card at the same moment; everyone else just waits for it. People who join mid-game get a card from the next round. When the host taps **End game**, the game ends for everyone and every phone goes back to the start screen.
 
@@ -21,7 +21,8 @@ The game server (`server.ts`) is a Node process running [socket.io](https://sock
 - **The host** is the phone that created the game. Only the host deals, so nobody can while the host is offline, and the others see that. When the host ends the game, or stays offline for 15 minutes, every phone goes back to the start screen.
 - **Leave** takes a player's phone out of the game for everyone. If the phone is offline just then, it keeps trying for a minute.
 - **The screen stays on** while you're in a game, so phones don't lock mid-round. This needs HTTPS, so it works once deployed but not on `http://192.168.x.x` during development.
-- **Reloading the page** rejoins the same game with the same card. The tab remembers its game in `sessionStorage`.
+- **Each game has its own address**, such as `/4209` (`app/[code]/page.tsx`), and only a game's page keeps a socket connection open: the start page has none. The browser's Back button goes to the start page without leaving the game: the phone is offline in it, and Forward (or the address) brings it back. QR codes from before (`/?join=CODE`) still work.
+- **Reloading a game's page** rejoins it with the same card. Each tab keeps its player id in `sessionStorage`.
 - **Games are lost when the server restarts.** Phones that were in one go back to the start screen with "That game has ended".
 
 ## Run locally
@@ -50,7 +51,7 @@ The first time, install the test browser: `npx playwright install chromium`.
 - `test/rules.test.ts`: impostor limits, cards per mode, word list checks (both languages filled in, no repeats), and English/Mongolian text.
 - `test/rooms.test.ts`: the socket server over real websockets. It covers joining, dealing, both modes, the host's next round, late joiners and offline players, the host ending the game (by leaving or by staying offline), dropped and reconnecting phones, leaving (also while offline), pages from before these rules, malformed messages, and which sites may connect. It also checks that no phone receives another player's card.
 - `test/config.test.ts`: the production settings agree. The game server address built into the pages matches the service `render.yaml` creates. That service accepts the site, runs the game server, has a health check, and redeploys when any file the server loads changes. Everything the server imports gets installed on Render.
-- `e2e/game.spec.ts`: browser "phones" play through real games: joining, the host dealing every round, leaving, the host ending the game, reloads, a game that has ended, small screens, modes, languages, 4-digit codes, wrong codes and an unreachable server. The first two tests check that the pages connect to the game server address built into them, and that the server answers and accepts the site's pages.
+- `e2e/game.spec.ts`: browser "phones" play through real games: joining, the host dealing every round, leaving, the host ending the game, game addresses, reloads, a game that has ended, small screens, modes, languages, 4-digit codes, wrong codes and an unreachable server. The first two tests check that the pages connect to the game server address built into them, and that the server answers and accepts the site's pages.
 
 GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`). It also installs and starts the game server with `render.yaml`'s own commands, as Render does. Render deploys a push only after those checks pass. After every push to `main`, `.github/workflows/live.yml` waits for Vercel's deploy, then plays games on the live site (`npm run test:live`). If that fails, GitHub emails you.
 

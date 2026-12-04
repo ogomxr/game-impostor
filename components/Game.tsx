@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { CATEGORIES, type Word } from "@/lib/words";
 import { CATEGORY_COUNT, MODES } from "@/lib/engine";
 import { CODE_LENGTH, normalizeCode, parseSettings, type RoomError, type RoomSettings } from "@/lib/protocol";
+import { gameAt, gamePath } from "@/lib/address";
 import { LANGS, categoryName, strings, wordText, type Lang } from "@/lib/i18n";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
-import { useRoom, wakeServer } from "./useRoom";
+import { savedGame, useRoom, wakeServer } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
 
-type Screen = "home" | "setup" | "join" | "room";
+// The start page's screens. A game is on its own address, such as /4209 (lib/address.ts).
+type Screen = "home" | "setup" | "join";
 type Saved = { lang?: string; setup?: Partial<RoomSettings> };
 type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded" | "hostEnded";
 
@@ -19,18 +22,30 @@ const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
 const SAMPLE: Word = ["Pizza", "Пицца"];
 const ERROR_KEY: Record<RoomError, ErrorKey> = { not_found: "noGame", full: "roomFull", busy: "tryAgain", bad_request: "tryAgain" };
 
+// The pages go between the start page and a game's address with the browser's own history, which
+// Next.js follows without loading anything: usePathname changes, and this component stays, with the
+// game's connection in useRoom.
+function goTo(path: string, how: "push" | "replace") {
+  if (window.location.pathname + window.location.search === path) return;
+  if (how === "push") window.history.pushState(null, "", path);
+  else window.history.replaceState(null, "", path);
+}
+
 export default function Game() {
   const room = useRoom();
+  const at = gameAt(usePathname()); // the game whose address this is
   const [restored, setRestored] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
   const [screen, setScreen] = useState<Screen>("home");
   const [setup, setSetup] = useState<RoomSettings>(DEFAULT_SETUP);
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
+  // At a game's address, or in a game on its way to or from one (just created, or just left with Back).
+  const inGame = at !== null || room.code !== null || room.creating;
 
-  useWakeLock(screen === "room");
+  useWakeLock(inGame);
 
-  // Restore settings and the current game, and pick up a ?join=CODE link from a QR scan.
+  // Restore the settings.
   useEffect(() => {
     wakeServer();
     let saved: Saved = {};
@@ -42,15 +57,18 @@ export default function Game() {
     setLang(l === "en" || l === "mn" ? l : navigator.language?.toLowerCase().startsWith("mn") ? "mn" : "en");
     // Saved by an older version, or edited: anything that isn't valid falls back to the defaults.
     setSetup(parseSettings({ ...DEFAULT_SETUP, ...saved.setup }) ?? DEFAULT_SETUP);
-    const params = new URLSearchParams(window.location.search);
-    const joinCode = normalizeCode(params.get("join") ?? "");
-    if (params.has("join")) window.history.replaceState(null, "", window.location.pathname);
-    if (joinCode.length === CODE_LENGTH) {
-      room.join(joinCode);
-      setScreen("room");
-    } else if (room.resume()) setScreen("room");
     setRestored(true);
-  }, []); // runs once; room's actions never change
+  }, []); // runs once
+
+  // QR codes from before games had their own address link to /?join=CODE, and a tab that was in a game
+  // then is still at /: both go to that game's address. Not on the first render: Next.js follows
+  // history changes only from its own first effects on, which run after this component's.
+  useEffect(() => {
+    if (!restored || at) return;
+    const params = new URLSearchParams(window.location.search);
+    const old = params.has("join") ? normalizeCode(params.get("join") ?? "") : savedGame();
+    if (old !== null) goTo(gameAt(gamePath(old)) ? gamePath(old) : "/", "replace");
+  }, [restored]); // once, on opening the page
 
   useEffect(() => {
     if (!restored) return;
@@ -63,7 +81,24 @@ export default function Game() {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  // The server couldn't create or find the game.
+  // The address says which game this tab is in: opening it joins the game, or rejoins it after a
+  // reload. Going from it to the start page with the browser's Back button takes this phone offline in
+  // the game, which keeps its place and card for a while, and Forward brings it back.
+  useEffect(() => {
+    if (!restored) return;
+    if (at) room.join(at);
+    else if (room.code) {
+      room.close();
+      setScreen("home");
+    }
+  }, [restored, at]); // room.code as it is when the address changes
+
+  // A game this tab created gets its address once its code is here.
+  useEffect(() => {
+    if (room.code && room.code !== at) goTo(gamePath(room.code), "push");
+  }, [room.code]); // the address as it is when the code comes
+
+  // The server couldn't create or find the game: the start page says why.
   useEffect(() => {
     const f = room.failure;
     if (!f) return;
@@ -75,6 +110,7 @@ export default function Game() {
       setError(ERROR_KEY[f.error]);
       setScreen(f.during === "create" ? "setup" : "join");
     }
+    goTo("/", "replace");
   }, [room.failure]);
 
   if (!restored) return null;
@@ -90,9 +126,14 @@ export default function Game() {
   const submitJoin = (e: FormEvent) => {
     e.preventDefault();
     const code = normalizeCode(joinInput);
-    if (code.length !== CODE_LENGTH) return setError("badCode");
-    room.join(code);
-    go("room");
+    if (!gameAt(gamePath(code))) return setError("badCode");
+    setError(null);
+    goTo(gamePath(code), "push"); // the game's address joins it
+  };
+  const leave = () => {
+    room.leave();
+    goTo("/", "replace");
+    go("home");
   };
   const updateSetup = (patch: Partial<RoomSettings>) => setSetup((s) => ({ ...s, ...patch }));
 
@@ -111,18 +152,8 @@ export default function Game() {
 
   let body: ReactNode;
 
-  if (screen === "room") {
-    body = (
-      <RoomScreen
-        t={t}
-        lang={lang}
-        room={room}
-        onLeave={() => {
-          room.leave();
-          go("home");
-        }}
-      />
-    );
+  if (inGame) {
+    body = <RoomScreen t={t} lang={lang} room={room} onLeave={leave} />;
   } else if (screen === "setup") {
     body = (
       <>
@@ -158,8 +189,9 @@ export default function Game() {
           {errorLine}
           <button
             onClick={() => {
-              room.create(setup);
-              go("room");
+              room.create(setup); // its address comes with its code
+              setError(null);
+              window.scrollTo(0, 0);
             }}
           >
             {t.createGame}
@@ -226,7 +258,7 @@ export default function Game() {
   return (
     <>
       <header className="bar">
-        <span className="brand">{screen !== "home" && t.title}</span>
+        <span className="brand">{(inGame || screen !== "home") && t.title}</span>
         <div className="langs" role="group" aria-label={t.language}>
           {LANGS.map((l) => (
             <button key={l.id} lang={l.id} title={l.name} aria-pressed={lang === l.id} onClick={() => setLang(l.id)}>

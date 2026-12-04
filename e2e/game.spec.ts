@@ -1,6 +1,6 @@
 // Real browsers playing real games. Each "phone" is its own browser context (own storage, own socket).
 
-import { devices, expect, test as base, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { devices, expect, test as base, type APIRequestContext, type BrowserContext, type Page, type WebSocket } from "@playwright/test";
 import { GAME_VERSION } from "../lib/protocol";
 
 type Phones = { open(path?: string, size?: { width: number; height: number }): Promise<Page>; errors: string[] };
@@ -41,7 +41,7 @@ async function dealtGame(p: Phones, friends: number, size?: { width: number; hei
   const host = await p.open("/", size);
   const code = await createGame(host);
   const others = [];
-  for (let i = 0; i < friends; i++) others.push(await p.open(`/?join=${code}`, size));
+  for (let i = 0; i < friends; i++) others.push(await p.open(`/${code}`, size));
   await expect(host.locator(".joined .count")).toHaveText(String(friends + 1));
   await host.getByRole("button", { name: "Deal the cards" }).click();
   const all = [host, ...others];
@@ -71,7 +71,7 @@ async function needsServerVersion(request: APIRequestContext, version = GAME_VER
 test("the pages connect to the game server address built into them", async ({ page }) => {
   const server = new URL(serverURL()).host;
   const socket = page.waitForEvent("websocket", { predicate: (ws) => ws.url().includes("/socket.io/") });
-  await page.goto("/?join=0000"); // a join link opens the game connection straight away
+  await page.goto("/0000"); // a game's address opens the game connection straight away
   const used = new URL((await socket).url()).host;
   expect(used, `the pages connect to ${used}: they were built for another game server address`).toBe(server);
 });
@@ -96,12 +96,12 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
   const code = await createGame(host);
   await expect(host.getByRole("button", { name: "Deal the cards" })).toBeDisabled();
 
-  const byLink = await p.open(`/?join=${code}`);
+  const byLink = await p.open(`/${code}`);
   const byCode = await p.open();
   await byCode.getByRole("button", { name: "Join with a code" }).click();
   await byCode.getByLabel("Game code").fill(`${code.slice(0, 2)} ${code.slice(2)}`); // as read out: "48 27"
   await byCode.getByRole("button", { name: "Join", exact: true }).click();
-  const third = await p.open(`/?join=${code}`);
+  const third = await p.open(`/${code}`);
   const all = [host, byLink, byCode, third];
 
   await expect(host.locator(".joined .count")).toHaveText("4");
@@ -114,6 +114,41 @@ test("a full game: friends join by QR link and by code, and the host deals", asy
 
   await byCode.getByRole("button", { name: "Tap to see your card" }).click();
   await expect(byCode.locator(".front")).toContainText(/Your word|Impostor/);
+  expect(p.errors).toEqual([]);
+});
+
+test("each game has its own address, and only a game's page keeps a connection open", async ({ phones: p }) => {
+  const host = await p.open();
+  const code = await createGame(host);
+  await expect(host).toHaveURL(new RegExp(`/${code}$`));
+
+  const friend = await p.open("about:blank");
+  const sockets: WebSocket[] = [];
+  friend.on("websocket", (ws) => sockets.push(ws));
+  await friend.goto("/");
+  await friend.waitForLoadState("networkidle");
+  expect(sockets, "the start page opens no connection").toHaveLength(0);
+  await friend.getByRole("button", { name: "Join with a code" }).click();
+  await friend.getByLabel("Game code").fill(code);
+  await friend.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(friend).toHaveURL(new RegExp(`/${code}$`));
+  await expect(host.locator(".joined .count")).toHaveText("2");
+
+  // Back to the start page: the connection closes, and the friend is offline in the game, not out of it.
+  await friend.goBack();
+  await expect(friend.getByRole("button", { name: "Start a game" })).toBeVisible();
+  await expect.poll(() => sockets.length > 0 && sockets.every((ws) => ws.isClosed())).toBe(true);
+  await expect(host.locator(".joined .count")).toHaveText("1");
+  await expect(host.getByText("1 offline")).toBeVisible();
+  // Forward: back in the game.
+  await friend.goForward();
+  await expect(friend.getByText("Waiting for the host to deal")).toBeVisible();
+  await expect(host.locator(".joined .count")).toHaveText("2");
+
+  // QR codes from before games had their own address link to /?join=CODE.
+  const old = await p.open(`/?join=${code}`);
+  await expect(old).toHaveURL(new RegExp(`/${code}$`));
+  await expect(host.locator(".joined .count")).toHaveText("3");
   expect(p.errors).toEqual([]);
 });
 
@@ -144,6 +179,7 @@ test("a player who taps Leave is out of the game, not just offline", async ({ ph
   const [host, , , leaver] = await dealtGame(p, 3);
   await leaver.getByRole("button", { name: "Leave" }).click();
   await expect(leaver.getByRole("button", { name: "Start a game" })).toBeVisible();
+  await expect(leaver).toHaveURL(/\/$/);
   await expect(host.locator(".pill.live")).toHaveText("3 online");
   expect(p.errors).toEqual([]);
 });
@@ -159,8 +195,10 @@ test("when the host ends the game, every phone goes back to the start screen", a
   await host.getByRole("button", { name: "End game" }).click();
   await dialog.getByRole("button", { name: "End game" }).click();
   await expect(host.getByRole("button", { name: "Start a game" })).toBeVisible();
+  await expect(host).toHaveURL(/\/$/);
   for (const page of others) {
     await expect(page.locator(".err")).toHaveText("The host ended the game. Start a new one or join another.");
+    await expect(page).toHaveURL(/\/$/);
     await page.reload(); // and the tab doesn't go back into it
     await expect(page.getByRole("button", { name: "Start a game" })).toBeVisible();
     await expect(page.locator(".err")).toHaveCount(0);
@@ -230,9 +268,14 @@ test("the code field brings up the number pad, and a wrong code shows an error",
   await page.getByLabel("Game code").fill("12");
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.locator(".err")).toHaveText("Game codes have 4 digits.");
+  const sockets: WebSocket[] = [];
+  page.on("websocket", (ws) => sockets.push(ws));
   await page.getByLabel("Game code").fill("0000"); // codes start at 1000
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.locator(".err")).toHaveText("No game with that code is running.");
+  // Back on the start page, which keeps no connection open.
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(() => sockets.length > 0 && sockets.every((ws) => ws.isClosed())).toBe(true);
   expect(p.errors).toEqual([]);
 });
 

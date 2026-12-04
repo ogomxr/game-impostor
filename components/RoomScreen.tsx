@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CATEGORIES } from "@/lib/words";
 import { MIN_PLAYERS, type Card, type Mode } from "@/lib/engine";
 import type { RoomView } from "@/lib/protocol";
+import { gamePath } from "@/lib/address";
 import { categoryName, wordText, type Lang, type Strings } from "@/lib/i18n";
 import { QrCode } from "./QrCode";
 import { Mask, SecretCard } from "./SecretCard";
@@ -218,7 +219,7 @@ function Invite({ t, code }: { t: Strings; code: string }) {
     <div className="codebox">
       <p className="small">{t.gameCode}</p>
       <div className="code">{code}</div>
-      <QrCode value={`${origin}/?join=${code}`} label={t.scanToJoin} />
+      <QrCode value={origin + gamePath(code)} label={t.scanToJoin} />
       <p className="small">{t.scanOrEnter(host)}</p>
     </div>
   );

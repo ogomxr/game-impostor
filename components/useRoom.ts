@@ -1,6 +1,7 @@
 "use client";
 
-// The socket connection to an online game. The room code and this tab's player id are kept in
+// The socket connection to an online game. It is open only while this tab is in a game (or creating
+// one): the start page keeps none. The tab's player id, and the game it is in, are kept in
 // sessionStorage, so a reload or a dropped connection rejoins the same game with the same card.
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +43,9 @@ function session(key: string, value?: string | null): string | null {
   return value ?? null;
 }
 
+// The game this tab was in when it was last reloaded or closed, if any.
+export const savedGame = () => session(ROOM_KEY);
+
 let fallbackId = "";
 function playerId(): string {
   const saved = session(PLAYER_KEY);
@@ -55,13 +59,15 @@ function playerId(): string {
 export function useRoom() {
   const socketRef = useRef<RoomSocket | null>(null);
   const codeRef = useRef<string | null>(null);
+  const [code, setCode] = useState<string | null>(null); // the game this tab is in, or is joining
+  const [creating, setCreating] = useState(false); // a new game is asked for, and its code isn't here yet
   const [view, setView] = useState<RoomView | null>(null);
   const [connected, setConnected] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null); // set when the last connection attempt failed
   const [failure, setFailure] = useState<RoomFailure | null>(null);
 
   const actions = useMemo(() => {
-    let creating: RoomSettings | null = null; // a game asked for and not answered yet
+    let asked: RoomSettings | null = null; // a game asked for and not answered yet
     let wasIn = false; // this tab has been in the game codeRef names, so that game existed
     let round = 0; // the round on screen
     let leaving: { code: string; socket: RoomSocket } | null = null; // a leave not answered yet
@@ -70,10 +76,28 @@ export function useRoom() {
       codeRef.current = c;
       wasIn = known;
       round = 0;
+      setCode(c);
       setView(null);
       session(ROOM_KEY, c);
     };
+    const ask = (settings: RoomSettings | null) => {
+      asked = settings;
+      setCreating(settings !== null);
+    };
+    // Out of every game, so the connection closes too: the start page keeps none open.
+    const disconnect = () => {
+      const s = socketRef.current;
+      socketRef.current = null;
+      if (s) {
+        s.auth = {}; // if it connects again, it no longer has a seat
+        s.disconnect();
+      }
+      setConnected(false);
+      setTrouble(null);
+    };
     const fail = (f: RoomFailure) => {
+      ask(null);
+      disconnect();
       enter(null);
       setFailure(f);
     };
@@ -91,9 +115,9 @@ export function useRoom() {
     // and then it is asked again. Sending it again on every connect instead could create two games.
     const sendCreate = (s: RoomSocket, settings: RoomSettings) => {
       s.timeout(60_000).emit("create", { player: playerId(), settings }, (err, r) => {
-        if (creating !== settings) return; // left, or asked for another game, meanwhile
+        if (asked !== settings) return; // left, or asked for another game, meanwhile
         if (err) return void (s.active && sendCreate(s, settings));
-        creating = null;
+        ask(null);
         if (r.ok) enter(r.code, true);
         else fail({ error: r.error, during: "create" });
       });
@@ -112,7 +136,7 @@ export function useRoom() {
       const s: RoomSocket = SERVER_URL ? io(SERVER_URL, options) : io(options);
       const opened = Date.now();
       let reached = false;
-      // A socket that was left (see leave) may still be closing: only the current one speaks.
+      // A socket that was left or closed (see leave) may still be closing: only the current one speaks.
       const current = () => socketRef.current === s;
       s.on("connect", () => {
         if (!current()) return;
@@ -136,13 +160,7 @@ export function useRoom() {
       });
       // The host ended the game: this phone is out of it, with nothing to tell the server.
       s.on("ended", (a) => {
-        if (!current() || a?.code !== codeRef.current) return;
-        socketRef.current = null;
-        s.auth = {};
-        s.disconnect();
-        setConnected(false);
-        setTrouble(null);
-        fail({ error: "ended", during: "play" });
+        if (current() && a?.code === codeRef.current) fail({ error: "ended", during: "play" });
       });
       socketRef.current = s;
       return s;
@@ -152,39 +170,34 @@ export function useRoom() {
       const s = socketRef.current;
       if (s?.connected && codeRef.current) fn(s);
     };
-    const join = (c: string, known = false) => {
-      // Back into the game this phone is still leaving: drop that leave, or it could arrive after the
-      // join and take the phone out again. The seat is the same one anyway.
-      if (leaving?.code === c) {
-        leaving.socket.disconnect();
-        leaving = null;
-      }
-      creating = null;
-      enter(c, known);
-      setFailure(null);
-      const s = socket();
-      if (s.connected) sendJoin(s);
-    };
 
     return {
       create(settings: RoomSettings) {
-        creating = settings;
+        ask(settings);
         enter(null);
         setFailure(null);
         sendCreate(socket(), settings);
       },
-      join: (c: string) => join(c),
-      // Rejoin the game this tab was in before a reload. Returns false if there was none.
-      resume() {
-        const c = session(ROOM_KEY);
-        if (c) join(c, true);
-        return !!c;
+      // Into the game with this code: a tab that was in it (a reload) is back in its seat.
+      join(c: string) {
+        if (c === codeRef.current) return; // in it already, or on the way
+        // Back into the game this phone is still leaving: drop that leave, or it could arrive after the
+        // join and take the phone out again. The seat is the same one anyway.
+        if (leaving?.code === c) {
+          leaving.socket.disconnect();
+          leaving = null;
+        }
+        ask(null);
+        enter(c, savedGame() === c);
+        setFailure(null);
+        const s = socket();
+        if (s.connected) sendJoin(s);
       },
       leave() {
         const s = socketRef.current;
         const c = codeRef.current;
         socketRef.current = null;
-        creating = null;
+        ask(null);
         if (s) {
           s.auth = {}; // if it connects again, it no longer has a seat
           if (c) {
@@ -207,6 +220,13 @@ export function useRoom() {
         setTrouble(null);
         enter(null);
       },
+      // Away from the game without leaving it (the browser's Back button): the connection closes, and
+      // this phone is offline in the game, which keeps its place and card for a while.
+      close() {
+        ask(null);
+        disconnect();
+        enter(null);
+      },
       // Host only: deal the next round. With the round on screen, so a second tap that lands after the
       // deal doesn't skip a round.
       deal: () => send((s) => s.emit("deal", round)),
@@ -221,5 +241,5 @@ export function useRoom() {
     [],
   );
 
-  return { view, connected, trouble, failure, ...actions };
+  return { view, connected, trouble, failure, code, creating, ...actions };
 }
