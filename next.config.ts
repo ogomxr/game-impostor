@@ -1,12 +1,15 @@
 import type { NextConfig } from "next";
-import { gameServerFor } from "./lib/config";
+import { gameServerFor, waitForGameServer } from "./lib/config";
 
-const nextConfig: NextConfig = {
-  reactStrictMode: true,
-  // The game server address, fixed into the pages at build time (see lib/config.ts).
-  env: { GAME_SERVER_URL: gameServerFor(process.env) },
-  // Lets phones on the same Wi-Fi open the dev server by its local IP address (dev only).
-  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local"],
-};
-
-export default nextConfig;
+export default async function config(phase: string): Promise<NextConfig> {
+  const server = gameServerFor(process.env);
+  // A production build on Vercel goes live only once its game server is ready (see lib/config.ts).
+  if (phase === "phase-production-build") await waitForGameServer(process.env, server);
+  return {
+    reactStrictMode: true,
+    // The game server address, fixed into the pages at build time.
+    env: { GAME_SERVER_URL: server },
+    // Lets phones on the same Wi-Fi open the dev server by its local IP address (dev only).
+    allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local"],
+  };
+}

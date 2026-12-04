@@ -64,42 +64,39 @@ async function dealtGame(p: Phones, friends: number, size?: { width: number; hei
 
 const serverURL = () => test.info().config.metadata.serverURL as string;
 const deployed = () => test.info().config.metadata.deployed === true;
-// Pages and game server on different addresses, like Vercel + Render.
-const separateServer = () => new URL(serverURL()).origin !== new URL(test.info().project.use.baseURL!).origin;
-
-// A push that changes how the game plays reaches the live game server last: Render deploys it only
-// after every check on the push has passed, this live check included. So the live check of such a
-// push plays against the previous game server, and skips the tests that one can't pass. Once Render
-// has deployed it, run `npm run test:live` (or the Live check again) to play them all. A game server
-// this run started is always this version, so locally nothing is skipped.
+// A deployed game server may run an older version than these pages (another deployment's pages, or
+// the live check of a push the game server hasn't caught up with yet): the tests that one can't pass
+// are skipped. A game server this run started is always this version, so locally nothing is skipped.
 async function needsServerVersion(request: APIRequestContext, version = GAME_VERSION) {
   if (!deployed()) return;
-  const res = await request.get(`${serverURL()}/version`, { timeout: 150_000 });
+  const res = await request.get(`${serverURL()}/version`, { timeout: 30_000 });
   const running = res.ok() ? Number((await res.json()).version) : 1; // version 1 had no /version
-  test.skip(running < version, `the game server runs version ${running}, and this needs ${version}: Render deploys it after this check passes`);
+  test.skip(running < version, `the game server runs version ${running}, and this needs ${version}`);
 }
 
 // The first two tests say what's wrong when the live game doesn't connect. They are separate, so one
 // run reports both a server that is down and pages built for the wrong address.
 test("the pages connect to the game server address built into them", async ({ page }) => {
   const server = new URL(serverURL()).host;
-  const socket = page.waitForEvent("websocket", { predicate: (ws) => ws.url().includes("/socket.io/") });
+  const socket = page.waitForEvent("websocket", { predicate: (ws) => /\/games\/\d+/.test(ws.url()) });
   await page.goto("/0000"); // a game's address opens the game connection straight away
   const used = new URL((await socket).url()).host;
   expect(used, `the pages connect to ${used}: they were built for another game server address`).toBe(server);
 });
 
 test("the game server is running and accepts this site", async ({ request, baseURL }) => {
-  test.setTimeout(180_000); // a free Render server that was asleep takes up to a minute to answer
   const server = serverURL();
-  const health = await request.get(`${server}/healthz`, { timeout: 150_000 });
-  expect(health.status(), `${server}/healthz should be answered by server.ts. A 404 means no game server runs there (only Next.js, as on Vercel, or no Render service)`).toBe(200);
-  // The site's pages connect from their own origin: the server must accept it.
+  const health = await request.get(`${server}/healthz`, { timeout: 30_000 });
+  expect(health.status(), `${server}/healthz: ${await health.text()}. A 404 means no game server runs there; a 503 that it can't reach its Redis database`).toBe(200);
+  expect(await health.text()).toBe("ok");
+  // The site's pages make games from their own origin: the server must accept it (the browser asks first).
   const origin = new URL(baseURL!).origin;
-  const handshake = await request.get(`${server}/socket.io/?EIO=4&transport=polling`, { headers: { origin } });
-  expect(handshake.status(), `the game server refused pages from ${origin}: check ALLOWED_ORIGINS`).toBe(200);
-  expect(await handshake.text()).toMatch(/^0\{"sid"/);
-  if (separateServer()) expect(handshake.headers()["access-control-allow-origin"]).toBe(origin);
+  const preflight = await request.fetch(`${server}/games`, {
+    method: "OPTIONS",
+    headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+  });
+  expect(preflight.status(), `the game server refused pages from ${origin}: check SITES in backend/src/origins.ts`).toBe(204);
+  expect(preflight.headers()["access-control-allow-origin"]).toBe(origin);
   // The live check trusts /version to say when the live server is behind, so it must report this one.
   if (!deployed()) expect((await (await request.get(`${server}/version`)).json()).version).toBe(GAME_VERSION);
 });
@@ -294,21 +291,41 @@ test("the code field brings up the number pad, and a wrong code shows an error",
   expect(p.errors).toEqual([]);
 });
 
+test("a game's connection is renewed every 4½ minutes without a gap, before Vercel ends it at 5", async ({ phones: p }) => {
+  const host = await p.open();
+  await host.clock.install(); // time runs as usual, but the test can skip ahead
+  await host.reload(); // the clock applies from the next page load
+  const sockets: WebSocket[] = [];
+  host.on("websocket", (ws) => /\/games\/\d+/.test(ws.url()) && sockets.push(ws));
+  const code = await createGame(host);
+  const friend = await p.open(`/${code}`);
+  await expect(host.locator(".joined .count")).toHaveText("2");
+  expect(sockets).toHaveLength(1);
+  // 4½ minutes, 10 seconds at a time, so the page's pings are answered as they would be
+  for (let s = 0; s < 270; s += 10) {
+    await host.clock.fastForward(10_000);
+    await host.waitForTimeout(30);
+  }
+  await expect.poll(() => sockets.length).toBe(2);
+  await expect.poll(() => sockets[0].isClosed()).toBe(true);
+  expect(sockets[1].isClosed()).toBe(false);
+  await expect(host.getByText("Reconnecting")).toHaveCount(0);
+  // Still in the game, and still its host.
+  const third = await p.open(`/${code}`);
+  await expect(host.locator(".joined .count")).toHaveText("3");
+  await host.getByRole("button", { name: "Deal the cards" }).click();
+  for (const page of [host, friend, third]) await expect(page.getByText("Round 1")).toBeVisible();
+  expect(p.errors).toEqual([]);
+});
+
 test("says so when the game server can't be reached", async ({ phones: p }) => {
   const page = await p.open();
-  await page.clock.install(); // time runs as usual, but the test can skip ahead
-  // A server that never answers: the socket connects to nothing, and HTTP fallback requests fail.
-  await page.routeWebSocket(/socket\.io/, () => {});
-  await page.route(/socket\.io/, (route) => route.abort());
-  await page.reload(); // WebSocket routing and the clock apply from the next page load
+  // A server that never answers: making a game fails, and so would its connection.
+  await page.route(`${serverURL()}/games**`, (route) => route.abort());
+  await page.routeWebSocket(/\/games\/\d+/, () => {});
   await impostor(page).click();
   await page.getByRole("button", { name: "Create game" }).click();
   await expect(page.locator(".loader .shuffle")).toBeVisible(); // the loading animation
-  if (separateServer()) {
-    // A separate free server may be asleep: for up to 90 s it is "starting", then it is "down".
-    await expect(page.getByText("Starting the game server")).toBeVisible({ timeout: 15_000 });
-    await page.clock.fastForward("01:40");
-  }
   await expect(page.getByText("Can't reach the game server")).toBeVisible({ timeout: 15_000 });
   // The blocked requests log browser errors here on purpose, so page errors are not checked.
 });

@@ -1,7 +1,10 @@
-// One game room of Wolves (the rules are in lib/wolves.ts), kept in the game server's memory. It deals
-// the roles, keeps the night's choices and runs the clock: the talk, the nominations, the vote and
-// the hunter's shot, and the whole night when the app is the mayor. Every phone gets a view with only
-// what it may know (view()).
+// One game room of Wolves (the rules are in lib/wolves.ts). It deals the roles, keeps the night's
+// choices and runs the clock: the talk, the nominations, the vote and the hunter's shot, and the whole
+// night when the app is the mayor. Every phone gets a view with only what it may know (view()).
+//
+// Its room (room.ts) saves it after every change and brings it back when the room wakes up: every
+// field but `hooks` is the game's state, saved as it is (storage keeps Maps). The clock is a time to
+// wake up at (wakeAt), which the room turns into an alarm, and then calls tick().
 
 import {
   MIN_PLAYERS,
@@ -30,7 +33,7 @@ import {
   type Winner,
   type WolvesSettings,
   type WolvesView,
-} from "../lib/wolves";
+} from "../../lib/wolves";
 
 // When the app is the mayor, the night's parts last this many seconds. A turn ends once it's taken,
 // but not before its shortest time, and a turn nobody is left to take still lasts a while: how long
@@ -61,6 +64,8 @@ export type WolvesHooks = {
   second: number; // milliseconds in a second of the game's clock (tests make it short)
 };
 
+export type WolvesState = Record<string, unknown>; // what snapshot() saves
+
 export class Wolves {
   private names = new Map<string, { seat: number; name: string }>(); // everyone in the room who entered a name
   private nextSeat = 1;
@@ -73,7 +78,7 @@ export class Wolves {
   private day = 0;
   private started = 0; // when this stage or turn began
   private deadline: number | null = null; // when its clock runs out
-  private timer: NodeJS.Timeout | null = null;
+  private wakeAt: number | null = null; // when the game goes on by itself
   // the witch's potions, for the whole game
   private potions = { save: true, poison: true };
   // tonight
@@ -102,6 +107,27 @@ export class Wolves {
     private readonly host: string,
     private readonly hooks: WolvesHooks,
   ) {}
+
+  // The game's state, to save; and a game brought back from it.
+  snapshot(): WolvesState {
+    const { hooks: _, ...state } = this as unknown as Record<string, unknown>;
+    return state;
+  }
+  static restore(state: WolvesState, hooks: WolvesHooks): Wolves {
+    const game = new Wolves(state.settings as WolvesSettings, state.host as string, hooks);
+    return Object.assign(game, state);
+  }
+
+  // When the game goes on by itself next, if it does: the room sets an alarm for it.
+  nextWake(): number | null {
+    return this.wakeAt;
+  }
+  // The room's alarm: the stage's time is up.
+  tick(now: number) {
+    if (this.wakeAt === null || now < this.wakeAt) return;
+    this.wakeAt = null;
+    this.advance();
+  }
 
   private get app() {
     return this.settings.mayor === "app";
@@ -331,22 +357,14 @@ export class Wolves {
     if (advance) this.wake(this.deadline);
   }
 
+  // Every new stage stops the clock (go()), so a wake-up is always for the stage on screen.
   private wake(at: number) {
-    if (this.timer) clearTimeout(this.timer);
-    const id = this.id;
-    this.timer = setTimeout(() => this.id === id && this.advance(), Math.max(0, at - Date.now()));
-    this.timer.unref?.(); // a game's clock never keeps the process alive on its own
+    this.wakeAt = at;
   }
 
   private stopClock() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    this.wakeAt = null;
     this.deadline = null;
-  }
-
-  // The room is closing.
-  stop() {
-    this.stopClock();
   }
 
   // When the app is the mayor, it moves the night on. The mayor does it with Next.

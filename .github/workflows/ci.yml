@@ -1,4 +1,5 @@
-# Runs on every push and pull request. Render deploys only after this passes (render.yaml).
+# Runs on every push and pull request. Vercel deploys the pages and the game server by itself; this
+# checks the same commit.
 name: CI
 
 on:
@@ -10,23 +11,34 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      # Redis, as the game server uses on Vercel (Upstash).
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix backend
       - name: Type check
         run: npm run typecheck
-      - name: Rules and game server tests
+      - name: Rules, settings and game server tests (games in memory)
         run: npm test
+      - name: Game server tests with the games in Redis, and on two copies of the server, as on Vercel
+        run: npm --prefix backend test
+        env:
+          REDIS_URL: redis://localhost:6379
       - name: Install browser
         run: npx playwright install --with-deps chromium
-      - name: Browser tests against a production build
+      - name: Browser tests against a production build and the game server
         run: npm run test:e2e
-      - name: Browser tests with pages and game server on separate addresses (like Vercel + Render)
-        run: npm run test:e2e:split
       - name: Keep the browser test report if something failed
         if: failure()
         uses: actions/upload-artifact@v4
@@ -34,31 +46,3 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
-
-  # Render installs only "dependencies" and starts server.ts with the commands in render.yaml.
-  # This does the same, so a server that would fail on Render fails here first (and Render, which
-  # waits for these checks, keeps the running one).
-  server:
-    name: Game server starts the way Render runs it
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install and start it with render.yaml's commands and settings, then connect as the site
-        run: |
-          get() { yq ".services[0].$1" render.yaml; }
-          eval "$(get buildCommand)"
-          PORT=10000 ALLOWED_ORIGINS="$(get 'envVars[] | select(.key == "ALLOWED_ORIGINS") | .value')" \
-            bash -c "$(get startCommand)" > server.log 2>&1 &
-          trap 'echo "--- server log"; cat server.log' EXIT
-          for i in $(seq 30); do curl -fsS localhost:10000/healthz && break; sleep 1; done
-          test "$(curl -fsS localhost:10000/healthz)" = ok
-          handshake() { curl -s -D - -o /dev/null -H "Origin: $1" "localhost:10000/socket.io/?EIO=4&transport=polling"; }
-          site=$(handshake https://ominigames.vercel.app)
-          grep -qi "^access-control-allow-origin: https://ominigames.vercel.app" <<< "$site"
-          other=$(handshake https://evil.example)
-          grep -q "^HTTP/1.1 403" <<< "$other"

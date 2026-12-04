@@ -1,6 +1,6 @@
-// Messages between the phones and the game server over socket.io. Shared by both sides.
-// The pages (Vercel) and the server (Render) deploy separately, and phones keep old pages open all
-// evening, so old pages meet a new server and the other way round: only ever add to these messages.
+// Messages between the phones and the game server (backend/). Shared by both sides.
+// The pages and the game server (two Vercel projects) deploy separately, and phones keep old pages open
+// all evening, so old pages meet a new server and the other way round: only ever add to these messages.
 
 import { CATEGORY_COUNT, type Card, type Mode } from "./engine";
 import type { WitchMove, WolvesSettings, WolvesView } from "./wolves";
@@ -12,7 +12,8 @@ import type { WitchMove, WolvesSettings, WolvesView } from "./wolves";
 //   3  game codes are 4 digits; no card says who goes first
 //   4  a second game, Thieves & Police; every view says which game it is
 //   5  Thieves & Police becomes Wolves (lib/wolves.ts), with a witch and a hunter
-export const GAME_VERSION = 5;
+//   6  the game server moves from socket.io on Render to Hono with WebSockets on Vercel (backend/)
+export const GAME_VERSION = 6;
 
 // The games. Impostor is the first one: pages and servers from before only know it.
 export type GameKind = "impostor" | "wolves";
@@ -38,7 +39,7 @@ export function parseSettings(raw: unknown): RoomSettings | null {
 
 // One player's view of an Impostor room. It never contains anyone else's card.
 export type RoomView = {
-  game?: "impostor"; // servers before version 4 send none
+  game: "impostor";
   code: string;
   settings: RoomSettings;
   round: number; // 0 = lobby, waiting for the first deal
@@ -48,56 +49,54 @@ export type RoomView = {
   host: boolean; // you created the game: you deal every round, and the game ends when you leave
   hostOnline: boolean; // nobody can deal while the host is offline
   card: Card | null; // null in the lobby, or if this round was dealt while you weren't online
-  // Read by pages from before the host dealt every round, when everyone tapped Next round.
-  ready: 0;
-  youReady: false;
-  skippable: 0;
 };
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: RoomError };
-type Reply<T = object> = (r: Result<T>) => void;
-// A player's place in a game. Pages also send it as socket.io's handshake auth on every connection,
-// so a reconnecting phone is back in its seat at once. Pages from before send none.
-export type Seat = { player: string; code: string };
 
-export interface ClientToServer {
-  // `game`: which game (Impostor if none, as from pages before version 4), with its settings.
-  create: (
-    a: { player: string; settings: RoomSettings; game?: "impostor" } | { player: string; settings: WolvesSettings; game: "wolves" },
-    reply: Reply<{ code: string }>,
-  ) => void;
-  // `can`: the games this page can show. Pages from before only show Impostor, so they can't join
-  // other games (they're told there's no such game).
-  join: (a: Seat & { can?: GameKind[] }, reply: Reply) => void;
-  // Host only: deal the next round to everyone online. `round` is the round on the host's screen (0 in
-  // the lobby), so a second tap that lands after the deal doesn't skip a round. Pages from before send
-  // none, and only deal the first round.
-  deal: (round?: number) => void;
-  // From pages from before the host dealt every round, where everyone had a Next round button: the
-  // host's tap deals the next round, the others' do nothing. (Their "skip" is ignored.)
-  ready: (on: boolean, round?: number) => void;
-  // Names the seat, so leaving also works from a connection that lost it while reconnecting.
-  // Pages from before send nothing and expect no reply.
-  leave: (a: Seat, reply: () => void) => void;
-  // Wolves: your name, which puts you in the next game (null: not playing on this phone, as
-  // for the host's shared screen). The reply has the name as given, made unique in the room.
-  name: (a: { name: string | null }, reply: Reply<{ name: string | null }>) => void;
+// ---- How phones talk to the game server (backend/: Hono on Vercel, the games in Redis)
+//
+//   POST /games                    a new game: CreateGame, answered with Result<{ code }>
+//   GET  /games/:code  (WebSocket) the game itself, ?player=…&can=impostor,wolves: connecting puts the
+//                                  phone in the game (back in its seat, after a reload or a lost
+//                                  connection), and every change comes as a view
+//   POST /games/:code/leave        { player }: out of the game for good (the host: the game ends)
+//   GET  /healthz, GET /version    for checks
+//
+// On the WebSocket, phones send "ping" every few seconds and get "pong": a connection silent for longer
+// is dead (a locked phone, a lost signal), and both sides close it. Everything else is JSON.
+
+export type CreateGame = { player: string } & ({ game: "impostor"; settings: RoomSettings } | { game: "wolves"; settings: WolvesSettings });
+
+export type ClientMessage =
+  // Impostor, host only: deal the next round to everyone online. `round` is the round on the host's
+  // screen (0 in the lobby), so a second tap that lands after the deal doesn't skip a round.
+  | { t: "deal"; round: number }
+  // Wolves: your name, which puts you in the next game (null: not playing on this phone, as for the
+  // host's shared screen). Answered by "named" with the same `n`: the name as given, made unique.
+  | { t: "name"; n: number; name: string | null }
   // Wolves: your choice in this stage (`id` from the view): whom to kill, check, protect or poison at
   // night, whom to shoot as the hunter, whom to nominate or vote for by day. null: nobody (or take back
   // a choice). `witch`: the witch's saving potion (seat: the wolves' choice, or null to take it back),
   // her poison (the default), or that she has finished.
-  pick: (a: { id: number; seat: number | null; witch?: WitchMove }) => void;
+  | { t: "pick"; id: number; seat: number | null; witch?: WitchMove }
   // Wolves, host only: go on to the next stage (deal, start the night, the mayor's next turn, start
   // the vote, end it early, a new game). `id` is the stage on the host's screen.
-  next: (id: number) => void;
-}
+  | { t: "next"; id: number }
+  // Answered by "synced" with the same `n` once everything this phone sent before it has been handled,
+  // and what that caused has been sent (tests wait for it).
+  | { t: "sync"; n: number };
 
-export interface ServerToClient {
-  room: (view: RoomView | WolvesView) => void;
-  // The game is over for everyone: the host left it, or stayed offline too long.
-  ended: (a: { code: string }) => void;
-}
+export type ServerMessage =
+  | { t: "room"; view: RoomView | WolvesView }
+  | { t: "named"; n: number; r: Result<{ name: string | null }> }
+  | { t: "synced"; n: number }
+  // The game is over for everyone: the host left it, or stayed offline too long. The server closes.
+  | { t: "ended"; code: string }
+  // This phone can't be in this game: there is no such game (any more), or it is full. The server closes.
+  | { t: "refused"; error: RoomError };
 
-// A typed code without spaces or dashes. Letters stay: game servers before version 3 made codes with
-// letters, and new pages meet such a server while Render deploys (the live check plays against it).
+// A typed code without spaces or dashes.
 export const normalizeCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const isCode = (s: string) => new RegExp(`^\\d{${CODE_LENGTH}}$`).test(s);
+// Player ids: each tab makes its own (components/useRoom.ts).
+export const isPlayerId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);

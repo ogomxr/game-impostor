@@ -1,6 +1,7 @@
-# After each push to main: waits until Vercel has deployed it, then plays real games on the live
-# site with the live game server (npm run test:live). If the deploy is broken, this fails and
-# GitHub emails you, before anyone opens the game at a party. Also runs by hand from the Actions tab.
+# After each push to main: waits until Vercel has deployed it (the pages and the game server), then
+# plays real games on the live site with the live game server (npm run test:live). If the deploy is
+# broken, this fails and GitHub emails you, before anyone opens the game at a party. Also runs by
+# hand from the Actions tab.
 name: Live check
 
 on:

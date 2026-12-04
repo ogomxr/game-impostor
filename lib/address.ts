@@ -9,7 +9,7 @@
 //                      from before games had their own page. The page finds the game, then shows its
 //                      full address.
 
-import { CODE_LENGTH, GAMES, type GameKind } from "./protocol";
+import { GAMES, isCode, type GameKind } from "./protocol";
 
 export type Place =
   | { page: "home" }
@@ -25,8 +25,7 @@ export const JOIN = "/join";
 export const setupPath = (kind: GameKind) => `/${SLUG[kind]}`;
 export const gamePath = (code: string, kind: GameKind | null) => (kind ? `/${SLUG[kind]}/${code}` : `/${code}`);
 
-const CODE = new RegExp(`^\\d{${CODE_LENGTH}}$`);
-export const isCode = (s: string) => CODE.test(s);
+export { isCode };
 const kindOf = (slug: string) => GAMES.find((k) => SLUG[k] === slug) ?? null;
 
 // Where an address is, or null when it is no page of the site.

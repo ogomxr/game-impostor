@@ -25,7 +25,7 @@ type Part = { t: Strings; lang: Lang; room: Room; v: RoomView; banner: ReactNode
 export function RoomScreen({ t, lang, room, onLeave }: Props) {
   const [ending, setEnding] = useState(false); // the host is being asked whether to end the game
   const v = room.view;
-  const trouble = room.trouble && { offline: t.noInternet, starting: t.starting, down: t.serverDown }[room.trouble];
+  const trouble = room.trouble && { offline: t.noInternet, down: t.serverDown }[room.trouble];
 
   if (!v) {
     return (

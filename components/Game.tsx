@@ -16,7 +16,7 @@ import { primeSpeech } from "./speech";
 import { RoleArt } from "./RoleArt";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
-import { savedGame, useRoom, wakeServer } from "./useRoom";
+import { savedGame, useRoom } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
 
 // Every page of the site: the list of games, each game's own page (its settings), joining with a code,
@@ -59,7 +59,6 @@ export default function Game() {
 
   // Restore the settings.
   useEffect(() => {
-    wakeServer();
     let saved: Saved = {};
     try {
       const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
