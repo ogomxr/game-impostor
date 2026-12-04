@@ -3,6 +3,9 @@
 # below gives the address https://ominigames-impostor.onrender.com, which lib/config.ts builds into
 # the pages. Renaming the service changes its address, so change lib/config.ts with it.
 # Change settings here, not in Render's dashboard: Render puts this file's values back.
+# Pushes deploy only if Render reaches this repo through its GitHub app: connect GitHub in Render
+# (Account settings → Git Deployment Credentials, with access to this repo) and pick the repo under
+# "Git Provider". A service made from the public repo link never redeploys on push.
 services:
   - type: web
     name: ominigames-impostor
