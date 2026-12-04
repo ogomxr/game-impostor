@@ -1,4 +1,4 @@
-// Production settings. The pages (Vercel project "imposter") and the game server (its own repo and
+// Production settings. The pages (Vercel project omini-game-web) and the game server (its own repo and
 // Vercel project, omini-game-backend) must agree, or the live game can't connect even though every
 // other test passes. The game server's own settings are tested in its repo.
 

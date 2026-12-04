@@ -141,7 +141,7 @@ The game server says which version of the game it plays at `/version` (`GAME_VER
 
 The pages and the game server are two **Vercel** projects. Both addresses are in `lib/config.ts`:
 
-- site: `https://ominigames.vercel.app` (Vercel project "imposter", this repo)
+- site: `https://ominigames.vercel.app` (Vercel project "omini-game-web", this repo; also at its own `https://omini-games.vercel.app`)
 - game server: `https://omini-game-backend.vercel.app` (Vercel project "omini-game-backend", from the [omini-game-backend](https://github.com/ogomxr/omini-game-backend) repo; its README says how to create it)
 
 If the game server's project gets another address, put it in `GAME_SERVER_URL` in `lib/config.ts` and push. To try a different server without changing code, set `NEXT_PUBLIC_GAME_SERVER_URL` in the pages' project and redeploy.
