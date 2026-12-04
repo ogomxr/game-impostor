@@ -237,8 +237,10 @@ test("the host's Next round, and what the others wait for, fit on a small phone'
 
 test("game modes: Classic and Undercover", async ({ phones: p }) => {
   const page = await p.open();
-  // Settings saved while the With hint mode existed come back as Classic.
-  await page.evaluate(() => localStorage.setItem("impostor-v3", JSON.stringify({ setup: { impostors: 2, category: 0, mode: 1 } })));
+  // Settings saved while the With hint mode existed come back as Classic. Put in place before the
+  // page's scripts run: written once the page is open, they could land between the page reading the
+  // settings and saving them, and be overwritten.
+  await page.addInitScript(() => localStorage.setItem("impostor-v3", JSON.stringify({ setup: { impostors: 2, category: 0, mode: 1 } })));
   await page.reload();
   await impostor(page).click();
   await expect(page.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
