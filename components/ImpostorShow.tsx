@@ -2,11 +2,12 @@
 
 // Impostor's rules as a short animated show (RulesShow.tsx plays it): six friends in a room, one of
 // them the impostor, play a round, then the ways to win and the modes. What each beat shows is in
-// lib/impostor-show.ts, the captions and words in lib/i18n-rules.ts.
+// lib/impostor-show.ts, the captions and words in lib/i18n-rules.ts. The Read tab has the steps of a
+// game as text.
 
 import { useMemo } from "react";
 import { IMPOSTOR, IMPOSTOR_CHAPTERS, impostorPlaylist, PLAYERS, type ImpostorBeat } from "@/lib/impostor-show";
-import type { Lang } from "@/lib/i18n";
+import { strings, type Lang } from "@/lib/i18n";
 import { rulesStrings, type RulesStrings } from "@/lib/i18n-rules";
 import { Banner, RulesShow, type ShowBeat } from "./RulesShow";
 
@@ -25,6 +26,16 @@ export function ImpostorShow({ lang, onClose }: Props) {
       chapters={IMPOSTOR_CHAPTERS.map((c) => ({ id: c, label: rr.impostor.chapters[c], key: c === "win" }))}
       beats={beats}
       stage={(i) => <Stage beat={items[i].beat} before={items[i - 1]?.beat} rr={rr} />}
+      text={
+        <>
+          <h3>{rr.text.steps}</h3>
+          <ol className="xSteps">
+            {strings(lang).how.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </>
+      }
       onClose={onClose}
     />
   );

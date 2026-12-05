@@ -1,13 +1,15 @@
 // Werewolf's animated rules (components/WolvesShow.tsx): what each scene shows, beat by beat. Only
 // data, so the tests can check that every beat has its caption in each language (lib/i18n-rules.ts).
 
-import type { Mayor, Role, Turn } from "./wolves";
+import type { Role, Turn } from "./wolves";
 
-export type Chapter = "game" | "night" | "day" | "win" | "mayor";
-export const CHAPTERS: readonly Chapter[] = ["game", "night", "day", "win", "mayor"];
+// The order follows a game: the cards, the night with each role waking in turn, then who does what
+// in a few words, the day, and who wins.
+export type Chapter = "cards" | "night" | "roles" | "day" | "win";
+export const CHAPTERS: readonly Chapter[] = ["cards", "night", "roles", "day", "win"];
 
 export type SceneId =
-  | "village"
+  | "deal"
   | "nightfall"
   | "wolves"
   | "seer"
@@ -15,6 +17,7 @@ export type SceneId =
   | "doctor"
   | "witch"
   | "morning"
+  | "roles"
   | "talk"
   | "nominate"
   | "vote"
@@ -24,8 +27,7 @@ export type SceneId =
   | "villager"
   | "villageWins"
   | "wolvesWin"
-  | "finePrint"
-  | "mayor";
+  | "finePrint";
 
 // The village in every scene: ten people, three of them werewolves, as in a game of ten with the
 // default roles. Seat 9 is the traitor in the scenes about him.
@@ -54,7 +56,7 @@ export type Beat = {
   lines?: readonly Line[];
   votes?: Readonly<Record<number, number>>; // votes counted, above the heads
   call?: Call;
-  mayor?: Mayor | "both"; // shows this mayor, whichever one is chosen
+  legend?: boolean; // each of the game's roles and what it does, in a few words, over the sky; no people
   score?: boolean; // werewolves alive against everyone else alive
   won?: "village" | "wolves";
   traitor?: boolean; // seat 9 is the traitor
@@ -65,19 +67,14 @@ export type Scene = { id: SceneId; chapter: Chapter; role?: Role; beats: readonl
 
 const W = WOLVES;
 const N = true; // night
+const VILLAGERS = VILLAGE.map((_, seat) => seat).filter((seat) => !W.includes(seat));
 
 export const SCENES: readonly Scene[] = [
-  // ---- The game
+  // ---- The cards: dealt face down, then the werewolves, then the village
   {
-    id: "village",
-    chapter: "game",
-    beats: [
-      { roles: "none" },
-      { roles: "cards", call: "cards" },
-      { glow: W },
-      { night: N },
-      { marks: [[0, "talk"], [4, "talk"], [8, "talk"]] },
-    ],
+    id: "deal",
+    chapter: "cards",
+    beats: [{ roles: "cards", call: "cards" }, { glow: W }, { glow: VILLAGERS }],
   },
 
   // ---- The night, in the order the roles are called
@@ -89,7 +86,6 @@ export const SCENES: readonly Scene[] = [
     beats: [
       { night: N, call: "wake.wolves", awake: W, glow: W },
       { night: N, call: "wake.wolves", awake: W, glow: W, lines: W.map((s) => [s, 3, "kill"] as Line), marks: [[3, "kill"]] },
-      { night: N, call: "sleepTurn.wolves", marks: [[3, "kill"]] },
     ],
   },
   {
@@ -97,7 +93,6 @@ export const SCENES: readonly Scene[] = [
     chapter: "night",
     role: "seer",
     beats: [
-      { night: N, call: "wake.seer", awake: [2], glow: [2] },
       { night: N, call: "wake.seer", awake: [2], glow: [2], lines: [[2, 4, "check"]], marks: [[4, "wolf"]] },
       { night: N, call: "sleepTurn.seer", awake: [2], glow: [2], lines: [[2, 0, "check"]], marks: [[0, "ok"]] },
     ],
@@ -106,41 +101,30 @@ export const SCENES: readonly Scene[] = [
     id: "traitor",
     chapter: "night",
     role: "traitor",
-    beats: [
-      { night: N, traitor: true, call: "wake.traitor", awake: [TRAITOR], glow: [TRAITOR], lines: W.map((s) => [TRAITOR, s, "sees"] as Line) },
-      { traitor: true, glow: [TRAITOR, ...W], marks: [[TRAITOR, "talk"]] },
-    ],
+    beats: [{ night: N, traitor: true, call: "wake.traitor", awake: [TRAITOR], glow: [TRAITOR], lines: W.map((s) => [TRAITOR, s, "sees"] as Line) }],
   },
   {
     id: "doctor",
     chapter: "night",
     role: "doctor",
-    beats: [
-      { night: N, call: "wake.doctor", awake: [5], glow: [5], marks: [[2, "shield"]] },
-      { night: N, call: "sleepTurn.doctor", glow: [5], marks: [[3, "kill"], [3, "shield"]] },
-    ],
+    beats: [{ night: N, call: "wake.doctor", awake: [5], glow: [5], marks: [[3, "kill"], [3, "shield"]] }],
   },
   {
     id: "witch",
     chapter: "night",
     role: "witch",
     beats: [
-      { night: N, call: "wake.witch", awake: [8], glow: [8], marks: [[3, "kill"]] },
       { night: N, call: "wake.witch", awake: [8], glow: [8], marks: [[3, "kill"], [3, "save"]] },
       { night: N, call: "sleepTurn.witch", awake: [8], glow: [8], marks: [[3, "save"], [7, "poison"]], lines: [[8, 7, "poison"]] },
     ],
   },
   { id: "morning", chapter: "night", beats: [{ call: "city", dead: [7], marks: [[3, "save"]] }] },
 
+  // ---- Who does what: every role of the game, in a few words
+  { id: "roles", chapter: "roles", beats: [{ roles: "none", legend: true }] },
+
   // ---- The day
-  {
-    id: "talk",
-    chapter: "day",
-    beats: [
-      { call: "talk", marks: [[0, "talk"], [4, "talk"], [8, "talk"]] },
-      { call: "talk", marks: [[2, "talk"], [7, "talk"], [9, "talk"]] },
-    ],
-  },
+  { id: "talk", chapter: "day", beats: [{ call: "talk", marks: [[0, "talk"], [4, "talk"], [8, "talk"]] }] },
   {
     id: "nominate",
     chapter: "day",
@@ -192,26 +176,17 @@ export const SCENES: readonly Scene[] = [
       { score: true, night: N, dead: [5, 6, 0], marks: [[0, "kill"]] },
       { score: true, dead: [5, 6, 0, 9], votes: { 9: 5 } },
       { score: true, dead: [5, 6, 0, 9], won: "wolves" },
-      { score: true, dead: [5, 6], glow: W },
     ],
   },
   {
     id: "finePrint",
     chapter: "win",
     beats: [
-      { score: true, dead: [0, 3, 5] },
       // the werewolves kill the hunter: 1 against 1, but his shot comes before the count
       { score: true, need: "hunter", night: N, dead: [0, 1, 3, 4, 5, 8, 9, 6], glow: [6], marks: [[6, "kill"]] },
       { score: true, need: "hunter", dead: [0, 1, 3, 4, 5, 8, 9, 6, 7], glow: [6], lines: [[6, 7, "shot"]], won: "village" },
       { score: true, need: "traitor", traitor: true, dead: [0, 1, 3, 4, 5, 6], glow: [TRAITOR] },
     ],
-  },
-
-  // ---- Who runs the game
-  {
-    id: "mayor",
-    chapter: "mayor",
-    beats: [{ roles: "none", mayor: "both" }, { mayor: "app", call: "sleep" }, { mayor: "host", call: "sleep" }],
   },
 ];
 

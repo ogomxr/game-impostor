@@ -273,6 +273,40 @@ test("game codes are 4 digits", async ({ phones: p, request }) => {
   expect(p.errors).toEqual([]);
 });
 
+test("several games at once: each keeps to its own players and rounds", async ({ phones: p, request }) => {
+  await needsServerVersion(request, 3);
+  // Three games, created and joined side by side.
+  const games = await Promise.all(
+    [1, 2, 3].map(async () => {
+      const host = await p.open();
+      const code = await createGame(host);
+      const friends = await Promise.all([p.open(`/${code}`), p.open(`/${code}`)]);
+      return { code, host, all: [host, ...friends] };
+    }),
+  );
+  expect(new Set(games.map((g) => g.code)).size, "every game has its own code").toBe(3);
+  for (const g of games) await expect(g.host.locator(".joined .count")).toHaveText("3"); // only its own players
+  await Promise.all(games.map((g) => g.host.getByRole("button", { name: "Deal the cards" }).click()));
+  for (const g of games) for (const page of g.all) await expect(page.getByText("Round 1")).toBeVisible();
+
+  // A new round in the first game only.
+  const [a, b, c] = games;
+  await a.host.getByRole("button", { name: "Next round" }).click();
+  for (const page of a.all) await expect(page.getByText("Round 2")).toBeVisible();
+  for (const page of [...b.all, ...c.all]) await expect(page.getByText("Round 1")).toBeVisible();
+
+  // The third game ends: only its players are told, and the others go on.
+  await c.host.getByRole("button", { name: "End game" }).click();
+  await c.host.getByRole("dialog", { name: "End the game for everyone?" }).getByRole("button", { name: "End game" }).click();
+  for (const page of c.all.slice(1)) await expect(page.locator(".err")).toHaveText("The host ended the game. Start a new one or join another.");
+  await b.host.getByRole("button", { name: "Next round" }).click();
+  for (const page of b.all) await expect(page.getByText("Round 2")).toBeVisible();
+  await a.host.getByRole("button", { name: "Next round" }).click();
+  for (const page of a.all) await expect(page.getByText("Round 3")).toBeVisible();
+  for (const page of [...a.all, ...b.all]) await expect(page.locator(".err")).toHaveCount(0);
+  expect(p.errors).toEqual([]);
+});
+
 test("the code field brings up the number pad, and a wrong code shows an error", async ({ phones: p }) => {
   const page = await p.open();
   await page.getByRole("link", { name: "Join with a code" }).click();
@@ -391,35 +425,92 @@ test("a game's address names its game, whatever address it was opened at", async
 
 // ---- Werewolf (Wolves in the code)
 
-test("Werewolf's animated rules: chapters, the mayor's calls, and who wins", async ({ phones: p }) => {
+test("Werewolf's page has a tab with every role and what it does", async ({ phones: p }) => {
+  const page = await p.open("/werewolf");
+  await expect(page.getByRole("tab")).toHaveText(["New game", "All roles"]);
+  await expect(page.getByRole("tab", { name: "New game" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Doctor" }).click(); // a setting, kept while looking at the roles
+  await page.getByRole("tab", { name: "All roles" }).click();
+  await expect(page.getByRole("button", { name: "Create game" })).toHaveCount(0);
+  const roles = page.locator(".roleItem");
+  await expect(roles.locator("b")).toHaveText(["Werewolf", "Seer", "Doctor", "Witch", "Hunter", "Traitor", "Villager"]);
+  await expect(roles.nth(0)).toContainText("Team: the werewolves");
+  await expect(roles.nth(0)).toContainText("Together, choose who to kill");
+  await expect(roles.nth(3)).toContainText("Team: the village");
+  await expect(roles.nth(3)).toContainText("Your saving potion saves them.");
+  await expect(roles.nth(5)).toContainText("Team: the werewolves, in secret");
+  await expect(page.locator(".winLines")).toContainText("The village wins when every werewolf is out");
+  await expect(page.locator(".winLines")).toContainText("The werewolves win when the werewolves alive are as many");
+  // Each role's scene of the animated rules, a tap away.
+  await roles.nth(3).getByRole("button", { name: "Watch it animated" }).click();
+  const show = page.getByRole("dialog", { name: "How to play" });
+  await expect(show.locator(".xCaption")).toHaveText("The witch can save the victim…");
+  await show.getByRole("button", { name: "Close" }).click();
+  await expect(show).toHaveCount(0);
+  // In Mongolian too.
+  await page.getByRole("button", { name: "МН", exact: true }).click();
+  await expect(page.getByRole("tab")).toHaveText(["Шинэ тоглоом", "Бүх дүр"]);
+  await expect(roles.locator("b")).toHaveText(["Хүн чоно", "Зөнч", "Эмч", "Шулам", "Анчин", "Урвагч", "Энгийн иргэн"]);
+  await page.getByRole("button", { name: "EN", exact: true }).click(); // the group's name is in Mongolian now
+  // Back on the first tab, with the arrow keys: the settings are as they were.
+  await page.getByRole("tab", { name: "All roles" }).press("ArrowLeft");
+  await expect(page.getByRole("tab", { name: "New game" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Doctor" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Create game" })).toBeVisible();
+  expect(p.errors).toEqual([]);
+});
+
+test("Werewolf's How to play: the cards, the night role by role, who does what, who wins, and as text", async ({ phones: p }) => {
   const page = await p.open();
   await wolves(page).click();
   await page.getByRole("button", { name: "Doctor" }).click(); // a game without the doctor
-  await page.getByRole("button", { name: "Watch how to play" }).click();
-  const show = page.getByRole("dialog", { name: "Watch how to play" });
+  // One How to play: the animated rules, with the same rules as text on its Read tab.
+  await expect(page.getByRole("button", { name: "How to play" })).toHaveCount(1);
+  await expect(page.locator("summary")).toHaveCount(0);
+  await page.getByRole("button", { name: "How to play" }).click();
+  const show = page.getByRole("dialog", { name: "How to play" });
   const caption = show.locator(".xCaption");
-  await expect(caption).toHaveText(/^Friends in one room/);
+  await expect(show.getByRole("tab")).toHaveText(["Watch", "Read"]);
+  await expect(show.getByRole("tab", { name: "Watch" })).toHaveAttribute("aria-selected", "true");
+  await expect(show.getByRole("navigation", { name: "Chapters" }).getByRole("button")).toHaveText(["Cards", "Night", "Who does what", "Day", "Who wins"]);
+  // The cards: dealt face down, then the werewolves, who know each other, then the village.
+  await expect(caption).toHaveText("Everyone gets a secret card.");
+  await expect(show.locator(".stage .card")).toHaveCount(10);
   await expect(page.locator("html")).toHaveCSS("overflow", "hidden"); // the page behind stays still
   // The voice reads the captions; it can be turned off, and stays off.
   await show.getByRole("button", { name: "Sound off" }).click();
   await expect(show.getByRole("button", { name: "Sound on" })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("ominigames-rules-sound"))).toBe("off");
-  await show.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(caption).toHaveText(/^Everyone gets a secret role card/);
   await expect(show.locator(".xCall")).toHaveText("The app saysEveryone, look at your card."); // the quotation marks are drawn by <q>
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(caption).toHaveText("3 werewolves. They know each other.");
+  await expect(show.locator(".stage .badge.bad")).toHaveCount(3);
   await page.keyboard.press("ArrowLeft");
-  await expect(caption).toHaveText(/^Friends in one room/);
+  await expect(caption).toHaveText("Everyone gets a secret card.");
 
-  // The night with a host reading out the calls: the captions follow.
+  // The night with a host reading out the calls: the captions follow. Then each role wakes in turn,
+  // and the werewolves kill from the very first night.
   await show.getByRole("button", { name: "Night", exact: true }).click();
-  await expect(caption).toContainText("The app calls each role in turn");
+  await expect(caption).toHaveText("Night. The app calls each role in turn.");
   await show.getByRole("button", { name: "A host" }).click();
-  await expect(caption).toContainText("The mayor calls each role, then taps Next");
+  await expect(caption).toHaveText("Night. The mayor calls each role in turn.");
   await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outThe village sleeps\./);
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(caption).toHaveText("The werewolves wake up.");
+  await show.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(caption).toHaveText("They pick someone to kill. Even on night 1.");
+
+  // Who does what: this game's roles, a few words each.
+  await show.getByRole("button", { name: "Who does what" }).click();
+  await expect(caption).toHaveText("Who does what, at a glance.");
+  const legend = show.locator(".xLegend li");
+  await expect(legend.locator("b")).toHaveText(["Werewolf", "Seer", "Witch", "Hunter", "Villager"]);
+  await expect(legend.nth(0)).toContainText("kill one person every night");
+  await expect(legend.nth(2)).toContainText("one save, one poison");
 
   // Who wins: the village once every werewolf is out, the werewolves once they're as many as the rest.
   await show.getByRole("button", { name: "Who wins" }).click();
-  await expect(caption).toHaveText(/^The village wins when every werewolf is out/);
+  await expect(caption).toHaveText("The village wins when every werewolf is out.");
   await expect(show.locator(".score .n")).toHaveText(["3", "7"]);
   await show.getByRole("button", { name: "Next", exact: true }).click();
   await expect(show.locator(".banner")).toHaveText("The village wins!");
@@ -435,37 +526,67 @@ test("Werewolf's animated rules: chapters, the mayor's calls, and who wins", asy
   await show.getByRole("button", { name: "Next", exact: true }).click();
   await expect(show.locator(".banner")).toHaveText("The werewolves win!");
 
-  // The doctor's scene isn't in this game's show; Escape closes it.
+  // The doctor's scene isn't in this game's show.
   await show.getByRole("button", { name: "Night", exact: true }).click();
   for (let i = 0; i < 8; i++) {
     await expect(caption).not.toContainText("doctor");
     await show.getByRole("button", { name: "Next", exact: true }).click();
   }
+
+  // Read: the steps of a game, who does what in this game, and who wins, as text.
+  await show.getByRole("tab", { name: "Read" }).click();
+  await expect(caption).toHaveCount(0);
+  await expect(show.getByRole("navigation", { name: "Chapters" })).toBeHidden();
+  const read = show.getByRole("tabpanel");
+  await expect(read.locator("h3")).toHaveText(["How it goes", "Who does what", "Who wins"]);
+  await expect(read.locator(".xSteps li")).toHaveCount(6);
+  await expect(read).toContainText("The werewolves kill from the very first night: no night is safe.");
+  await expect(read.locator(".roleItem b")).toHaveText(["Werewolf", "Seer", "Witch", "Hunter", "Villager"]);
+  await expect(read.locator(".winLines")).toContainText("The village wins when every werewolf is out");
+  // Back to Watch with the arrow keys: the show is where it was.
+  await show.getByRole("tab", { name: "Read" }).press("ArrowLeft");
+  await expect(show.getByRole("tab", { name: "Watch" })).toBeFocused();
+  await expect(caption).toBeVisible();
+  await expect(show.getByRole("navigation", { name: "Chapters" }).locator("[aria-current]")).toHaveText(/^(Night|Who does what)$/);
+  // Escape closes it.
   await page.keyboard.press("Escape");
   await expect(show).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Create game" })).toBeVisible();
+
+  // In Mongolian too.
+  await page.getByRole("button", { name: "МН", exact: true }).click();
+  await page.getByRole("button", { name: "Хэрхэн тоглох вэ" }).click();
+  const mn = page.getByRole("dialog", { name: "Хэрхэн тоглох вэ" });
+  await expect(mn.getByRole("tab")).toHaveText(["Үзэх", "Унших"]);
+  await expect(mn.locator(".xCaption")).toHaveText("Хүн бүр нууц карт авна.");
+  await mn.getByRole("tab", { name: "Унших" }).click();
+  await expect(mn.getByRole("tabpanel")).toContainText("Хүн чононууд анхны шөнөөс эхлэн ална");
+  await mn.getByRole("button", { name: "Хаах" }).click();
+  await expect(mn).toHaveCount(0);
   expect(p.errors).toEqual([]);
 });
 
-test("Impostor's animated rules: on the game's page and in the lobby", async ({ phones: p }) => {
+test("Impostor's How to play: on the game's page and in the lobby, watched or read", async ({ phones: p }) => {
   const page = await p.open();
   await impostor(page).click();
-  await page.getByRole("button", { name: "Watch how to play" }).click();
-  const show = page.getByRole("dialog", { name: "Watch how to play" });
+  await expect(page.getByRole("button", { name: "How to play" })).toHaveCount(1);
+  await expect(page.locator("summary")).toHaveCount(0);
+  await page.getByRole("button", { name: "How to play" }).click();
+  const show = page.getByRole("dialog", { name: "How to play" });
   const caption = show.locator(".xCaption");
-  await expect(caption).toHaveText(/^Friends in one room, each on their own phone\. One of them is secretly the impostor/);
+  await expect(caption).toHaveText("Friends, one phone each. One is the impostor.");
   await expect(show.getByRole("button", { name: /^(The game|A round|Who wins|Modes)$/ })).toHaveCount(4);
 
   // A round: one word each, going round the circle.
   await show.getByRole("button", { name: "A round" }).click();
-  await expect(caption).toHaveText(/^Anyone starts/);
+  await expect(caption).toHaveText("Take turns: one word about it.");
   await expect(show.locator(".bubble")).toHaveText(["Cheese"]);
   await show.getByRole("button", { name: "Next", exact: true }).click();
   await expect(show.locator(".bubble")).toHaveText(["Cheese", "Italy", "Slice", "Oven"]);
 
   // Who wins: a caught impostor's one guess decides. Voting out anyone else, the impostor wins.
   await show.getByRole("button", { name: "Who wins" }).click();
-  await expect(caption).toHaveText(/^Caught! But the impostor gets one guess/);
+  await expect(caption).toHaveText("Caught! One guess at the word.");
   await expect(show.locator(".xcard.impostor")).toHaveCount(1);
   await show.getByRole("button", { name: "Next", exact: true }).click();
   await expect(show.locator(".bubble")).toHaveText("Burger?");
@@ -474,23 +595,27 @@ test("Impostor's animated rules: on the game's page and in the lobby", async ({ 
   await expect(show.locator(".bubble")).toHaveText("Pizza!");
   await expect(show.locator(".banner")).toHaveText("The impostor wins!");
   await show.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(caption).toHaveText("Vote out the wrong person, and the impostor wins.");
+  await expect(caption).toHaveText("Wrong person out: the impostor wins.");
   await expect(show.locator(".banner")).toHaveText("The impostor wins!");
 
   // The modes: in Undercover the impostor's card has a similar word.
   await show.getByRole("button", { name: "Modes" }).click();
-  await expect(caption).toHaveText(/^Classic mode/);
+  await expect(caption).toHaveText("Classic: the impostor gets no word.");
   await page.keyboard.press("ArrowRight");
-  await expect(caption).toHaveText(/^Undercover mode/);
+  await expect(caption).toHaveText("Undercover: a similar word. They don't know.");
   await expect(show.locator(".xcard.alt")).toHaveText("Burger");
+  // Read: the steps of a game, as text.
+  await show.getByRole("tab", { name: "Read" }).click();
+  await expect(show.getByRole("tabpanel").locator("h3")).toHaveText(["How it goes"]);
+  await expect(show.getByRole("tabpanel")).toContainText("The impostor doesn't know the word, so they bluff.");
   await page.keyboard.press("Escape");
   await expect(show).toHaveCount(0);
 
   // In the lobby, while friends join.
   await page.getByRole("button", { name: "Create game" }).click();
   await expect(page.locator(".codebox .code")).toHaveText(/^\d{4}$/);
-  await page.getByRole("button", { name: "Watch how to play" }).click();
-  await expect(caption).toHaveText(/^Friends in one room/);
+  await page.getByRole("button", { name: "How to play" }).click();
+  await expect(caption).toHaveText("Friends, one phone each. One is the impostor.");
   await show.getByRole("button", { name: "Close" }).click();
   await expect(show).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Deal the cards" })).toBeVisible();
@@ -551,8 +676,8 @@ test("Werewolf: a whole game, with the host as the mayor", async ({ phones: p, r
   await expect(sheet).toContainText("Your saving potion saves them.");
   await expect(sheet).toContainText("You win when every werewolf is out");
   await sheet.getByRole("button", { name: "Watch it animated" }).click();
-  const show = witch.page.getByRole("dialog", { name: "Watch how to play" });
-  await expect(show.locator(".xCaption")).toHaveText("The witch sees who the werewolves chose.");
+  const show = witch.page.getByRole("dialog", { name: "How to play" });
+  await expect(show.locator(".xCaption")).toHaveText("The witch can save the victim…");
   await expect(show.getByRole("button", { name: /^Sound/ })).toHaveCount(0); // no voice: the room would hear her role
   await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outWitch, wake up\./); // the quotation marks are drawn by <q>
   await show.getByRole("button", { name: "Close" }).click();
@@ -603,10 +728,17 @@ test("Werewolf: a whole game, with the host as the mayor", async ({ phones: p, r
   await expect(seer.page.getByRole("button", { name: "What does my role do?" })).toBeVisible();
   await witch.page.getByRole("button", { name: "Tap to see your role" }).click();
   await expect(witch.page.locator(".strip")).toContainText("Potions left: poison");
+  // By day, anyone can look at the game's roles and what each does.
+  const reminder = villager.page.locator(".dayRoles");
+  await reminder.getByText("Roles in this game: who does what").click();
+  await expect(reminder.locator(".roleItem b")).toHaveText(["Werewolf", "Seer", "Witch", "Villager"]);
+  await expect(reminder).toContainText("One potion saves the werewolves' victim");
+  await expect(host.locator(".dayRoles")).toBeVisible(); // the mayor too
   await host.getByRole("button", { name: "Start the vote" }).click();
 
   // Everyone but the wolf nominates the wolf, then votes them out.
   for (const x of players) await expect(x.page.getByRole("heading", { name: "Who should we vote on?" })).toBeVisible();
+  await expect(reminder.locator(".roleItem")).toHaveCount(4); // still open through the day's stages
   for (const x of [seer, witch, villager]) await choice(x.page, wolf.name).click();
   await wolf.page.getByRole("button", { name: "Nobody" }).click();
   for (const x of players) await expect(x.page.getByRole("heading", { name: "Vote: who is out?" })).toBeVisible();

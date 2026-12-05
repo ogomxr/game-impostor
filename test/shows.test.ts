@@ -14,12 +14,12 @@ import { CATEGORIES } from "../lib/words";
 const LANGS = ["en", "mn"] as const;
 
 describe("Both games' animated rules", () => {
-  it("captions are short, as they are read aloud", () => {
+  it("captions are a few words, as they are read aloud: the Read tab has the rules in full", () => {
     for (const lang of LANGS) {
       const rr = rulesStrings(lang);
       for (const [id, captions] of [...Object.entries(rr.scenes), ...Object.entries(rr.impostor.scenes)])
         for (const c of captions.flatMap((c) => (typeof c === "string" ? [c] : [...c])))
-          assert.ok(c.length <= 100, `${lang}.${id}: ${c.length} characters: "${c}"`);
+          assert.ok(c.length <= 70, `${lang}.${id}: ${c.length} characters: "${c}"`);
     }
   });
 
@@ -80,13 +80,29 @@ describe("Werewolf's rules", () => {
     const small = playlist(["wolf", "seer", "villager"]);
     for (const id of ["traitor", "doctor", "witch", "hunter"]) assert.ok(!small.some((x) => x.scene.id === id), id);
     assert.ok(!small.some((x) => x.beat.need), "no beat needs a role the game hasn't");
-    for (const id of ["wolves", "seer", "villager", "villageWins", "wolvesWin", "mayor"]) assert.ok(small.some((x) => x.scene.id === id), id);
+    for (const id of ["deal", "wolves", "seer", "roles", "villager", "villageWins", "wolvesWin"]) assert.ok(small.some((x) => x.scene.id === id), id);
     // A caption is found by the beat's place in its scene, also when beats before it are left out.
     const finePrint = playlist(["wolf", "traitor", "villager"]).filter((x) => x.scene.id === "finePrint");
     assert.deepEqual(
       finePrint.map((x) => x.index),
-      [0, 3],
+      [2],
     );
+  });
+
+  it("follows a game: the cards, the night role by role, who does what, the day, who wins", () => {
+    assert.deepEqual([...new Set(playlist().map((x) => x.scene.chapter))], ["cards", "night", "roles", "day", "win"]);
+    const night = SCENES.filter((s) => s.chapter === "night").map((s) => s.id);
+    assert.deepEqual(night, ["nightfall", "wolves", "seer", "traitor", "doctor", "witch", "morning"], "the order the game calls the roles");
+    // "Who does what": one beat, with a few words on each role in each language.
+    assert.deepEqual(
+      playlist().filter((x) => x.beat.legend).map((x) => x.scene.id),
+      ["roles"],
+    );
+    for (const lang of LANGS) {
+      const does = rulesStrings(lang).does;
+      assert.deepEqual(Object.keys(does).sort(), [...ROLES].sort(), lang);
+      for (const role of ROLES) assert.ok(does[role].length <= 30, `${lang}.${role}: "${does[role]}"`);
+    }
   });
 
   it("the pictures of who wins agree with the game's rules", () => {

@@ -16,7 +16,6 @@ const en = {
   title: "Impostor",
   tagline: "Everyone gets the same secret word, except the impostor. Say one word each, then vote.",
   join: "Join with a code",
-  howTitle: "How to play",
   how: [
     "One phone creates the game and hosts it, and everyone else joins on their own phone. Each person can check their card in secret at any time.",
     "Anyone can start. Going round the circle, each person says one word about the secret word.",
@@ -89,7 +88,6 @@ const mn: Strings = {
   title: "Тагнуул",
   tagline: "Тагнуулаас бусад бүх хүн ижил нууц үг авна. Хүн бүр нэг үг хэлээд, санал өгнө.",
   join: "Кодоор нэгдэх",
-  howTitle: "Хэрхэн тоглох вэ",
   how: [
     "Нэг хүн тоглоом үүсгэж хөтлөнө. Бусад нь өөрийн утсаар нэгдэнэ. Хүн бүр картаа хүссэн үедээ нууцаар харж болно.",
     "Хэн ч эхэлж болно. Тойрч суугаад, хүн бүр нууц үгийн талаар нэг үг хэлнэ.",

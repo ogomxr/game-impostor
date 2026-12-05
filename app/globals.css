@@ -943,6 +943,147 @@ main:has(.tv) {
   margin-top: 16px;
   gap: 8px;
 }
+
+/* ---- Werewolf's page: its two tabs, the new game and every role (Game.tsx) */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 6px;
+  padding: 4px;
+  border-radius: 99px;
+  background: var(--bg2);
+}
+.tabs button {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--on);
+  font-weight: 750;
+}
+.tabs button[aria-selected="true"] {
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* ---- Werewolf's roles: every role on Werewolf's page, and the game's by day (RoleList.tsx) */
+.roleList {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.roleItem {
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+}
+.roleHead {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.roleItem .art {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+.roleItem .art svg {
+  width: 38px;
+}
+.roleItem b {
+  display: block;
+  font-size: 20px;
+  font-weight: 850;
+  line-height: 1.1;
+}
+.roleItem .count {
+  font-weight: 700;
+  opacity: 0.6;
+}
+.roleItem .team {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.7;
+}
+.roleItem .team.wolves {
+  color: var(--bg);
+  opacity: 1;
+}
+.roleItem p {
+  margin: 10px 0 0;
+  line-height: 1.4;
+}
+.roleItem h4 {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+.roleItem ul {
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc;
+}
+.roleItem li {
+  margin: 4px 0;
+  line-height: 1.4;
+}
+.roleItem button.watchRole {
+  margin: 6px 0 -8px -8px;
+  color: var(--bg);
+}
+.winLines {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bg2);
+}
+.winLines p {
+  margin: 4px 0;
+  line-height: 1.4;
+}
+.winLines b {
+  color: var(--btn);
+}
+/* by day: smaller, one line on each role */
+.roleList.short {
+  gap: 8px;
+  margin-top: 6px;
+}
+.short .roleItem {
+  padding: 12px 14px;
+  border-radius: 16px;
+  box-shadow: none;
+}
+.short .roleHead {
+  grid-template-columns: 40px 1fr;
+  gap: 10px;
+}
+.short .roleItem .art {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.short .roleItem .art svg {
+  width: 28px;
+}
+.short .roleItem b {
+  font-size: 17px;
+}
+.short .roleItem p {
+  margin-top: 6px;
+  font-size: 14px;
+}
 button.watch::before {
   content: "";
   display: inline-block;
@@ -986,6 +1127,7 @@ button.watch::before {
 .xTop {
   grid-area: top;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1032,6 +1174,163 @@ button.watch::before {
   flex: none;
   display: flex;
   gap: 6px;
+  margin-left: auto;
+}
+/* How to play's two tabs: the show, and the same rules as text */
+.xTabs {
+  flex: none;
+  display: flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: rgba(255, 246, 234, 0.1);
+}
+.xTabs button {
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  background: none;
+  color: #fff6ea;
+  font-size: 14px;
+  font-weight: 750;
+}
+.xTabs button[aria-selected="true"] {
+  background: #ffd23f;
+  color: #10121f;
+}
+.xChapters[hidden] {
+  display: none;
+}
+/* a phone: the tabs and the buttons on one row, the chapters on the next */
+@media (max-width: 720px) {
+  .xTabs + .xChapters {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+.explainer.reading[open] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "top" "read";
+}
+.xRead {
+  grid-area: read;
+  justify-self: center;
+  width: 100%;
+  max-width: 720px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 4px 24px;
+  font-size: 17px;
+  line-height: 1.45;
+}
+.xRead:focus {
+  outline: none;
+}
+.xRead h3 {
+  margin: 22px 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffd23f;
+}
+.xRead h3:first-child {
+  margin-top: 6px;
+}
+.xSteps {
+  margin: 0;
+  padding-left: 24px;
+}
+.xSteps li {
+  margin: 6px 0;
+  padding-left: 4px;
+}
+.xSteps li::marker {
+  font-weight: 800;
+  color: #ffd23f;
+}
+.xRead .roleList {
+  margin-top: 0;
+}
+.xRead .winLines {
+  margin-top: 0;
+  background: rgba(255, 246, 234, 0.1);
+}
+.xRead .winLines b {
+  color: #ffd23f;
+}
+
+/* "Who does what" in the show: the game's roles over the picture, which stays dim behind them */
+.xStage > * {
+  grid-area: 1 / 1;
+}
+.xLegend {
+  --w: min(100cqw, 160cqh);
+  width: var(--w);
+  height: calc(var(--w) * 0.625);
+  box-sizing: border-box;
+  margin: 0;
+  padding: calc(var(--w) * 0.035) calc(var(--w) * 0.04);
+  list-style: none;
+  border-radius: 18px;
+  background: rgba(16, 18, 31, 0.84);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: center;
+  gap: calc(var(--w) * 0.022) calc(var(--w) * 0.03);
+  font-size: calc(var(--w) * 0.036);
+  line-height: 1.15;
+  pointer-events: none;
+}
+.xLegend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-width: 0;
+  animation: pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+.xLegend li:nth-child(2) {
+  animation-delay: 80ms;
+}
+.xLegend li:nth-child(3) {
+  animation-delay: 160ms;
+}
+.xLegend li:nth-child(4) {
+  animation-delay: 240ms;
+}
+.xLegend li:nth-child(5) {
+  animation-delay: 320ms;
+}
+.xLegend li:nth-child(6) {
+  animation-delay: 400ms;
+}
+.xLegend li:nth-child(7) {
+  animation-delay: 480ms;
+}
+.xLegend .art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.3em;
+  height: 2.3em;
+  border-radius: 99px;
+  background: #2f6fd0;
+  color: #fff;
+}
+.xLegend .bad .art {
+  background: #d33a2c;
+}
+.xLegend .art svg {
+  width: 1.45em;
+}
+.xLegend b {
+  display: block;
+  font-weight: 850;
+}
+.xLegend small {
+  display: block;
+  font-size: 0.86em;
+  color: #d9dbf0;
 }
 .explainer .xIcon {
   display: grid;
@@ -1691,6 +1990,7 @@ button.watch::before {
     animation-duration: 2s;
   }
   .stage *,
+  .xLegend li,
   .explainer button {
     animation: none;
     transition: none;

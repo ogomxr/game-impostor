@@ -1,17 +1,19 @@
 "use client";
 
 // Werewolf's rules as a short animated show (RulesShow.tsx plays it): a village of ten, three of them
-// werewolves, goes through a night and a day, then the two ways to win. The night's calls are said by
-// the app or read out by a host: the viewer chooses which (`mayor`). What each beat shows is in
-// lib/wolves-show.ts, the captions in lib/i18n-rules.ts.
+// werewolves, gets its cards, goes through a night, sees who does what, has a day, then the two ways
+// to win. The night's calls are said by the app or read out by a host: the viewer chooses which
+// (`mayor`). What each beat shows is in lib/wolves-show.ts, the captions in lib/i18n-rules.ts. The
+// Read tab has the rules as text: how a game goes, who does what, who wins.
 
 import { useMemo, useState, type ReactNode } from "react";
 import { CHAPTERS, playlist, roleAt, score, VILLAGE, type Beat, type Call, type Line, type Mark } from "@/lib/wolves-show";
 import type { Lang } from "@/lib/i18n";
 import { caption, rulesStrings, type RulesStrings } from "@/lib/i18n-rules";
 import { wolvesStrings, type WolvesStrings } from "@/lib/i18n-wolves";
-import type { Mayor, Role, Turn } from "@/lib/wolves";
-import { RoleGlyph } from "./RoleArt";
+import { ROLES, type Mayor, type Role, type Turn } from "@/lib/wolves";
+import { RoleArt, RoleGlyph } from "./RoleArt";
+import { RoleList, WinLines } from "./RoleList";
 import { Banner, Icon, RulesShow, type ShowBeat } from "./RulesShow";
 
 type Props = {
@@ -34,30 +36,25 @@ export function WolvesShow({ lang, mayor: gameMayor, roles, start, quiet, onClos
   );
   // A role's own scene plays alone, then stops.
   const until = start && start !== "win" ? items.map((x) => x.scene).lastIndexOf(items[first].scene) : null;
-  // The mayor scene shows each mayor in turn; elsewhere, the one the viewer chose.
-  const mayorAt = (i: number): Mayor => {
-    const m = items[i].beat.mayor;
-    return m && m !== "both" ? m : mayor;
-  };
+  const shown = roles ?? ROLES; // on "Who does what"
   const beats = useMemo(
     () =>
-      items.map(({ scene, beat, index }, i): ShowBeat => {
-        const shown = mayorAt(i);
-        return {
+      items.map(
+        ({ scene, beat, index }): ShowBeat => ({
           scene: scene.id,
           chapter: scene.chapter,
-          caption: caption(rr.scenes[scene.id][index], shown),
+          caption: caption(rr.scenes[scene.id][index], mayor),
           call: beat.call && {
             text: callText(tt, beat.call),
             who: (
               <>
-                <Icon name={shown === "app" ? "phone" : "host"} />
-                {rr.says[shown]}
+                <Icon name={mayor === "app" ? "phone" : "host"} />
+                {rr.says[mayor]}
               </>
             ),
           },
-        };
-      }),
+        }),
+      ),
     [items, mayor, lang],
   );
   return (
@@ -67,7 +64,12 @@ export function WolvesShow({ lang, mayor: gameMayor, roles, start, quiet, onClos
       beats={beats}
       first={first}
       until={until}
-      stage={(i) => <Stage beat={items[i].beat} mayor={mayorAt(i)} rr={rr} tt={tt} />}
+      stage={(i) => (
+        <>
+          <Stage beat={items[i].beat} mayor={mayor} rr={rr} tt={tt} />
+          {items[i].beat.legend && <Legend roles={shown} rr={rr} tt={tt} />}
+        </>
+      )}
       footer={
         <div className="xMayor" role="group" aria-label={rr.mayor}>
           <small>{rr.mayor}</small>
@@ -80,9 +82,49 @@ export function WolvesShow({ lang, mayor: gameMayor, roles, start, quiet, onClos
           </span>
         </div>
       }
+      text={<Read lang={lang} roles={shown} />}
       quiet={quiet}
       onClose={onClose}
     />
+  );
+}
+
+// The Read tab: the steps of a game, then who does what, then who wins.
+function Read({ lang, roles }: { lang: Lang; roles: readonly Role[] }) {
+  const rr = rulesStrings(lang);
+  const tt = wolvesStrings(lang);
+  return (
+    <>
+      <h3>{rr.text.steps}</h3>
+      <ol className="xSteps">
+        {tt.how.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <h3>{rr.text.roles}</h3>
+      <RoleList lang={lang} roles={roles} />
+      <h3>{rr.text.win}</h3>
+      <WinLines lang={lang} />
+    </>
+  );
+}
+
+// "Who does what": each of the game's roles and what it does, in a few words, over the picture.
+function Legend({ roles, rr, tt }: { roles: readonly Role[]; rr: RulesStrings; tt: WolvesStrings }) {
+  return (
+    <ul className="xLegend">
+      {roles.map((role) => (
+        <li key={role} className={role === "wolf" || role === "traitor" ? "bad" : "good"}>
+          <span className="art">
+            <RoleArt role={role} bold />
+          </span>
+          <span>
+            <b>{tt.role[role][0]}</b>
+            <small>{rr.does[role]}</small>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -143,10 +185,12 @@ function Stage({ beat, mayor, rr, tt }: { beat: Beat; mayor: Mayor; rr: RulesStr
       <path className="hill" d="M0 180 C 60 162 120 170 200 166 C 280 162 340 170 400 160 V 250 H 0 Z" />
       <path className="hill nightOnly dark" d="M0 180 C 60 162 120 170 200 166 C 280 162 340 170 400 160 V 250 H 0 Z" />
 
-      {(beat.call || beat.mayor) && <Caller mayor={beat.mayor === "both" ? "both" : mayor} speaking={!!beat.call} />}
-      {SEATS.map((seat) => (
-        <Person key={seat} seat={seat} beat={beat} />
-      ))}
+      {beat.call && <Caller mayor={mayor} />}
+      {/* "Who does what" is over the sky alone: the people would show through it */}
+      {!beat.legend &&
+        SEATS.map((seat) => (
+          <Person key={seat} seat={seat} beat={beat} />
+        ))}
       {(beat.lines ?? []).map((line, i) => (
         <LineView key={line.join("-")} line={line} i={i} />
       ))}
@@ -293,19 +337,18 @@ function LineView({ line: [a, b, kind], i }: { line: Line; i: number }) {
   );
 }
 
-// Who runs the night: the app, on the host's phone or a TV, or a host who reads the calls out.
-function Caller({ mayor, speaking }: { mayor: Mayor | "both"; speaking: boolean }) {
-  const waves = (x: number, y: number) =>
-    speaking && (
-      <g className="waves" transform={`translate(${x} ${y})`}>
-        <path d="M 0 -5 Q 5 0 0 5" />
-        <path d="M 5 -9 Q 13 0 5 9" />
-      </g>
-    );
+// Who runs the night, speaking: the app, on the host's phone or a TV, or a host who reads the calls out.
+function Caller({ mayor }: { mayor: Mayor }) {
+  const waves = (x: number, y: number) => (
+    <g className="waves" transform={`translate(${x} ${y})`}>
+      <path d="M 0 -5 Q 5 0 0 5" />
+      <path d="M 5 -9 Q 13 0 5 9" />
+    </g>
+  );
   return (
     <g className="caller">
-      {mayor !== "host" && (
-        <g transform={`translate(${mayor === "both" ? 24 : 28} 46)`}>
+      {mayor === "app" ? (
+        <g transform="translate(28 46)">
           <g className="pop">
             <rect className="phone" x="-10" y="-19" width="20" height="36" rx="4" />
             <rect className="screen" x="-7" y="-14" width="14" height="24" rx="1.5" />
@@ -313,9 +356,8 @@ function Caller({ mayor, speaking }: { mayor: Mayor | "both"; speaking: boolean 
           </g>
           {waves(14, -2)}
         </g>
-      )}
-      {mayor !== "app" && (
-        <g transform={`translate(${mayor === "both" ? 66 : 30} 84)`}>
+      ) : (
+        <g transform="translate(30 84)">
           <g className="pop person host">
             <path className="body" d="M -13 0 C -13 -16 -9 -24 0 -24 C 9 -24 13 -16 13 0 Z" />
             <path className="sash" d="M -9 -19 L 8 -3" />

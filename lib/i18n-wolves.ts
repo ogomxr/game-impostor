@@ -7,13 +7,12 @@ const en = {
   title: "Werewolf",
   tagline: "At night the werewolves hunt. By day the village finds them and votes them out.",
   how: [
-    "Everyone joins on their own phone and enters their name. The game runs on the host's phone, or on a TV.",
-    "Each player gets a secret role. Tap your card to see it, at any time. From a step away every card looks the same.",
-    "At night the village sleeps: everyone closes their eyes. When your role is called, open your eyes and choose on your phone.",
-    "The werewolves choose who to kill. The seer checks one person: werewolf or not. The doctor protects one person. The witch sees the werewolves' victim: one potion saves them, the other poisons anyone, each once per game.",
-    "A hunter who dies, by night or by vote, shoots one person, who goes down with him. The traitor knows the werewolves and helps them, but they don't know him.",
-    "In the morning everyone hears who died. Talk it over, nominate suspects within 20 seconds, then vote within 20 seconds. Whoever gets the most votes is out.",
-    "The village wins once every werewolf is out. The werewolves win once they're as many as everyone else.",
+    "Everyone joins on their own phone and enters a name. The game runs on the host's phone or a TV.",
+    "Each player gets a secret role. Tap your card to see it.",
+    "Night: everyone closes their eyes. When your role is called, open them and choose on your phone.",
+    "The werewolves kill from the very first night: no night is safe.",
+    "Morning: everyone hears who died. Talk, nominate suspects (20 seconds), then vote (20 seconds). Most votes is out.",
+    "Then night falls again, until one side wins.",
   ],
   mayor: "Mayor",
   mayors: {
@@ -25,6 +24,12 @@ const en = {
   wolvesCap: "2 werewolves need 7+ players, 3 need 10+.",
   roles: "Roles",
   rolesNote: "A game gets these roles in this order while it has players for them, and keeps at least one villager.",
+  // Werewolf's page has two tabs: the new game's settings, and every role (RoleList.tsx).
+  allRoles: "All roles",
+  allRolesNote: "Every role a game can have, and what it does. Choose your game's roles on the New game tab.",
+  winsWhen: { village: "The village wins when", wolves: "The werewolves win when" } as Record<"village" | "wolves", string>,
+  // By day, under the game: the roles it has, and what each does, to remind everyone.
+  dayRoles: "Roles in this game: who does what",
   talk: "Time to talk",
   minutes: (n: number) => `${n} min`,
   // Each role's name, and what it does. The texts are about as long as each other, so that from a
@@ -183,12 +188,11 @@ const mn: WolvesStrings = {
   tagline: "Шөнө хүн чононууд ан хийнэ. Өдөр нь хот тэднийг олж, санал хураалтаар хасна.",
   how: [
     "Хүн бүр өөрийн утсаар нэгдэж, нэрээ оруулна. Тоглоомыг хөтлөгчийн утас эсвэл зурагт явуулна.",
-    "Тоглогч бүр нууц дүр авна. Картаа дарж хүссэн үедээ харна. Холоос харахад бүх карт адилхан.",
-    "Шөнө хот унтана: бүгд нүдээ анина. Таны дүрийг дуудахад нүдээ нээж, утсаараа сонгоно.",
-    "Хүн чононууд хэнийг алахаа сонгоно. Зөнч нэг хүнийг шалгаж, хүн чоно мөн эсэхийг мэднэ. Эмч нэг хүнийг хамгаална. Шулам хүн чонын золиосыг харна: нэг эм нь түүнийг аварна, нөгөө нь хүссэн хүнээ хордуулна. Тус бүр нэг удаа.",
-    "Анчин шөнө эсвэл санал хураалтаар үхвэл нэг хүнийг буудаж, өөртэйгөө хамт авч явна. Урвагч хүн чононуудыг мэдэж, тэдэнд тусална, харин тэд түүнийг мэдэхгүй.",
-    "Өглөө хэн үхсэнийг бүгд сонсоно. Ярилцаад, 20 секундэд нэр дэвшүүлж, 20 секундэд санал өгнө. Хамгийн олон санал авсан хүн хасагдана.",
-    "Бүх хүн чоно хасагдвал хот ялна. Хүн чононуудын тоо бусадтай тэнцвэл хүн чононууд ялна.",
+    "Тоглогч бүр нууц дүр авна. Картаа дарж харна.",
+    "Шөнө: бүгд нүдээ анина. Дүрээ дуудахад нүдээ нээж, утсаараа сонгоно.",
+    "Хүн чононууд анхны шөнөөс эхлэн ална: аюулгүй шөнө гэж байхгүй.",
+    "Өглөө хэн үхсэнийг бүгд сонсоно. Ярилцаад, сэжигтнээ нэр дэвшүүлж (20 секунд), санал өгнө (20 секунд). Хамгийн олон санал авсан нь хасагдана.",
+    "Тэгээд дахин шөнө болно, нэг тал ялтал.",
   ],
   mayor: "Хотын дарга",
   mayors: {
@@ -200,6 +204,10 @@ const mn: WolvesStrings = {
   wolvesCap: "2 хүн чонод 7-оос дээш, 3 хүн чонод 10-аас дээш тоглогч хэрэгтэй.",
   roles: "Дүрүүд",
   rolesNote: "Тоглогч хүрэлцэх хэрээр эдгээр дүр энэ дарааллаар орж, дор хаяж нэг энгийн иргэн үлдэнэ.",
+  allRoles: "Бүх дүр",
+  allRolesNote: "Тоглоомд байж болох бүх дүр, тус бүр юу хийдэг вэ. Тоглоомынхоо дүрүүдийг «Шинэ тоглоом» хэсэгт сонгоно.",
+  winsWhen: { village: "Хот ялах нөхцөл:", wolves: "Хүн чононууд ялах нөхцөл:" },
+  dayRoles: "Энэ тоглоомын дүрүүд: хэн юу хийдэг",
   talk: "Ярилцах хугацаа",
   minutes: (n) => `${n} мин`,
   role: {

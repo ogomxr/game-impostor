@@ -4,7 +4,8 @@
 // browser allows it): each beat changes the picture and its caption, and plays on by itself; the
 // chapters, back, next and the arrow keys jump around. A voice reads each caption aloud (speech.ts),
 // and the beat waits for it. Each game gives its beats and draws its own picture: WolvesShow.tsx,
-// ImpostorShow.tsx.
+// ImpostorShow.tsx. Its Read tab has the same rules as text, for those who'd rather read them: the
+// show pauses, and its voice stops, while it is open.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Lang } from "@/lib/i18n";
@@ -27,6 +28,7 @@ type Props = {
   until?: number | null; // the beat it stops after (a role's own scene); Next goes on with the rest
   stage: (at: number) => ReactNode; // the picture of a beat
   footer?: ReactNode; // beside the play buttons
+  text?: ReactNode; // the rules as text, on the Read tab
   quiet?: boolean; // no voice: on a player's own phone in a game, a sound could tell the room a secret
   onClose: () => void;
 };
@@ -38,8 +40,9 @@ const readMs = (text: string, call: string | null) => Math.min(12000, Math.max(3
 // With it: about as long as the voice takes. The beat also waits for the voice to finish.
 const voiceMs = (chars: number) => Math.max(2500, 600 + chars * 58);
 
-export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = null, stage, footer, quiet, onClose }: Props) {
+export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = null, stage, footer, text: page, quiet, onClose }: Props) {
   const rr = rulesStrings(lang);
+  const [reading, setReading] = useState(false); // the Read tab is open
   const [at, setAt] = useState(first);
   const [playing, setPlaying] = useState(true);
   const [done, setDone] = useState(false); // stopped at the end, or after the beat it was to stop at
@@ -71,7 +74,7 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
   const clock = useRef({ key: "", left: 0 });
   useEffect(() => {
     if (clock.current.key !== key) clock.current = { key, left: ms };
-    if (!playing) return;
+    if (!playing || reading) return;
     const mine = clock.current;
     const began = Date.now();
     let timeUp = false;
@@ -100,7 +103,7 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
       hush();
       mine.left = Math.max(0, mine.left - (Date.now() - began));
     };
-  }, [key, playing, talking]);
+  }, [key, playing, talking, reading]);
 
   const toggleSound = () => {
     const on = !sound;
@@ -155,6 +158,7 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
   }, [beat.chapter]);
 
   const onKey = (e: KeyboardEvent) => {
+    if (reading) return;
     if (e.key === "ArrowRight") go(at + 1);
     else if (e.key === "ArrowLeft") go(at - 1);
     else if (e.key === " " && !(e.target instanceof HTMLButtonElement)) toggle();
@@ -165,10 +169,30 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
   const playLabel = done && at === last ? rr.again : playing ? rr.pause : rr.play;
   const scene = beats.flatMap((b, i) => (b.scene === beat.scene ? [i] : [])); // this scene's beats
   const step = scene.indexOf(at);
+  const tabs = ([false, true] as const).map((read) => (
+    <button
+      key={String(read)}
+      role="tab"
+      id={read ? "x-read" : "x-watch"}
+      aria-selected={reading === read}
+      aria-controls="x-panel"
+      tabIndex={reading === read ? 0 : -1}
+      onClick={() => setReading(read)}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        e.stopPropagation(); // not the show's own arrow keys
+        setReading(!read);
+        (e.currentTarget.parentElement?.querySelector(`#${read ? "x-watch" : "x-read"}`) as HTMLElement | null)?.focus();
+      }}
+    >
+      {read ? rr.tabs.read : rr.tabs.watch}
+    </button>
+  ));
   return (
     <dialog
       ref={ref}
-      className="explainer"
+      className={"explainer" + (reading ? " reading" : "")}
       aria-label={rr.watch}
       onCancel={(e) => {
         e.preventDefault(); // Escape: closed by unmounting, so React and the dialog agree
@@ -178,7 +202,12 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
       onPointerUp={primeSpeech} // lets the voice speak on phones that need a tap first
     >
       <div className="xTop">
-        <nav ref={nav} className="xChapters" aria-label={rr.watch}>
+        {page && (
+          <div className="xTabs" role="tablist" aria-label={rr.watch}>
+            {tabs}
+          </div>
+        )}
+        <nav ref={nav} className="xChapters" aria-label={rr.chapterNav} hidden={reading}>
           {chapters.map((c) => (
             <button
               key={c.id}
@@ -207,42 +236,50 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
           </button>
         </span>
       </div>
-      <div className="xBars" aria-hidden="true">
-        {scene.map((i, n) => (
-          <span key={i}>
-            {(n < step || (n === step && done)) && <i />}
-            {n === step && !done && <i key={key} className="run" style={{ animationDuration: `${ms}ms`, animationPlayState: playing ? "running" : "paused" }} />}
-          </span>
-        ))}
-      </div>
-      <div className="xStage" onClick={toggle}>
-        {stage(at)}
-      </div>
-      <div className="xText">
-        {beat.call && (
-          <p className="xCall">
-            <span className="xWho">{beat.call.who}</span>
-            <q>{beat.call.text}</q>
-          </p>
-        )}
-        <p className="xCaption" aria-live="polite">
-          {text}
-        </p>
-      </div>
-      <div className={"xControls" + (footer ? "" : " solo")}>
-        {footer}
-        <div className="xPlay">
-          <button className="xIcon" aria-label={rr.back} title={rr.back} disabled={at === 0} onClick={() => go(at - 1)}>
-            <Icon name="back" />
-          </button>
-          <button ref={playButton} className="xIcon big" aria-label={playLabel} title={playLabel} onClick={toggle}>
-            <Icon name={done && at === last ? "again" : playing ? "pause" : "play"} />
-          </button>
-          <button className="xIcon" aria-label={rr.next} title={rr.next} disabled={at === last} onClick={() => go(at + 1)}>
-            <Icon name="next" />
-          </button>
+      {reading ? (
+        <div className="xRead" id="x-panel" role="tabpanel" aria-labelledby="x-read" tabIndex={0}>
+          {page}
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="xBars" aria-hidden="true">
+            {scene.map((i, n) => (
+              <span key={i}>
+                {(n < step || (n === step && done)) && <i />}
+                {n === step && !done && <i key={key} className="run" style={{ animationDuration: `${ms}ms`, animationPlayState: playing ? "running" : "paused" }} />}
+              </span>
+            ))}
+          </div>
+          <div className="xStage" onClick={toggle} {...(page ? { id: "x-panel", role: "tabpanel", "aria-labelledby": "x-watch" } : {})}>
+            {stage(at)}
+          </div>
+          <div className="xText">
+            {beat.call && (
+              <p className="xCall">
+                <span className="xWho">{beat.call.who}</span>
+                <q>{beat.call.text}</q>
+              </p>
+            )}
+            <p className="xCaption" aria-live="polite">
+              {text}
+            </p>
+          </div>
+          <div className={"xControls" + (footer ? "" : " solo")}>
+            {footer}
+            <div className="xPlay">
+              <button className="xIcon" aria-label={rr.back} title={rr.back} disabled={at === 0} onClick={() => go(at - 1)}>
+                <Icon name="back" />
+              </button>
+              <button ref={playButton} className="xIcon big" aria-label={playLabel} title={playLabel} onClick={toggle}>
+                <Icon name={done && at === last ? "again" : playing ? "pause" : "play"} />
+              </button>
+              <button className="xIcon" aria-label={rr.next} title={rr.next} disabled={at === last} onClick={() => go(at + 1)}>
+                <Icon name="next" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </dialog>
   );
 }

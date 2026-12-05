@@ -95,7 +95,7 @@ function Lobby({ t, lang, room, v, banner, leave }: Part) {
   );
 }
 
-// "Watch how to play", in the lobby while everyone joins: before the cards, its voice gives nothing away.
+// "How to play", in the lobby while everyone joins: before the cards, its voice gives nothing away.
 function Watch({ lang }: { lang: Lang }) {
   const [open, setOpen] = useState(false);
   return (

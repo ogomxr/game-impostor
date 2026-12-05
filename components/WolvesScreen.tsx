@@ -25,6 +25,7 @@ import {
   type Check,
   type Player,
   type Role,
+  type Stage,
   type Step,
   type WolvesView,
 } from "@/lib/wolves";
@@ -33,6 +34,7 @@ import { WolvesShow } from "./WolvesShow";
 import { primeSpeech } from "./speech";
 import { ConfirmEnd, Invite, Moon, Spinner } from "./Parts";
 import { Disguise, RoleArt } from "./RoleArt";
+import { RoleList } from "./RoleList";
 import { RoleRules } from "./RoleRules";
 import { SecretCard } from "./SecretCard";
 import type { useRoom } from "./useRoom";
@@ -59,6 +61,7 @@ type G = {
 
 const NAME_KEY = "ominigames-name"; // localStorage: the name last entered, for the next game
 const SCREEN_KEY = "wolves-screen"; // sessionStorage: the host chose to use this device as a shared screen
+const DAY: readonly Stage[] = ["hunter", "talk", "nominate", "vote", "verdict"]; // the day's stages
 
 export function WolvesScreen({ t, lang, room, v, trouble, onLeave }: Props) {
   const tt = wolvesStrings(lang);
@@ -147,6 +150,8 @@ export function WolvesScreen({ t, lang, room, v, trouble, onLeave }: Props) {
       <div key={v.id} className={g.screen && v.stage !== "lobby" ? "tv" : undefined}>
         {body}
       </div>
+      {/* Outside the stage's own part, so that it stays open from one stage of the day to the next. */}
+      {DAY.includes(v.stage) && v.cast && <DayRoles g={g} />}
     </>
   );
 }
@@ -182,14 +187,6 @@ function Lobby({ g }: { g: G }) {
         )}
       </div>
       <Watch g={g} />
-      <details>
-        <summary>{t.howTitle}</summary>
-        <ol>
-          {tt.how.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-      </details>
     </>
   );
 }
@@ -867,8 +864,18 @@ function MyRole({ g }: { g: G }) {
   );
 }
 
-// "Watch how to play": the rules as a short animated show, for the roles this game has. In the lobby,
-// before the cards: its voice gives nothing away.
+// By day: the roles this game has, how many of each, and what each does, to remind everyone.
+function DayRoles({ g }: { g: G }) {
+  return (
+    <details className="dayRoles">
+      <summary>{g.tt.dayRoles}</summary>
+      <RoleList lang={g.lang} roles={gameRoles(g.v)} counts={g.v.cast ?? undefined} />
+    </details>
+  );
+}
+
+// "How to play": the rules as a short animated show, for the roles this game has, and as text. In the
+// lobby, before the cards: its voice gives nothing away.
 function Watch({ g }: { g: G }) {
   const [open, setOpen] = useState(false);
   return (

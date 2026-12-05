@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { CATEGORIES } from "@/lib/words";
 import { CATEGORY_COUNT, MODES } from "@/lib/engine";
 import { CODE_LENGTH, normalizeCode, parseSettings, type GameKind, type RoomError, type RoomSettings } from "@/lib/protocol";
-import { DEFAULT_SETTINGS, SPECIALS, TALK_SECONDS, parseWolvesSettings, type Mayor, type WolvesSettings } from "@/lib/wolves";
+import { DEFAULT_SETTINGS, ROLES, SPECIALS, TALK_SECONDS, parseWolvesSettings, type Mayor, type Role, type WolvesSettings } from "@/lib/wolves";
 import { HOME, JOIN, gamePath, isCode, placeAt, setupPath, type Place } from "@/lib/address";
 import { LANGS, categoryName, strings, type Lang } from "@/lib/i18n";
 import { wolvesStrings } from "@/lib/i18n-wolves";
@@ -14,6 +14,7 @@ import { ImpostorShow } from "./ImpostorShow";
 import { WolvesShow } from "./WolvesShow";
 import { primeSpeech } from "./speech";
 import { RoleArt } from "./RoleArt";
+import { RoleList } from "./RoleList";
 import { RoomScreen } from "./RoomScreen";
 import { Mask } from "./SecretCard";
 import { savedGame, useRoom } from "./useRoom";
@@ -27,6 +28,9 @@ type ErrorKey = "badCode" | "noGame" | "roomFull" | "tryAgain" | "gameEnded" | "
 const STORAGE_KEY = "impostor-v3";
 const DEFAULT_SETUP: RoomSettings = { impostors: 1, category: 0, mode: 0 };
 const MAYORS: readonly Mayor[] = ["app", "host"];
+// Werewolf's page has two tabs: the new game's settings, and every role with what it does.
+const WOLVES_TABS = ["game", "roles"] as const;
+type WolvesTab = (typeof WOLVES_TABS)[number];
 const ERROR_KEY: Record<RoomError, ErrorKey> = { not_found: "noGame", full: "roomFull", busy: "tryAgain", bad_request: "tryAgain" };
 
 // The pages go from one address to another with the browser's own history, which Next.js follows
@@ -50,12 +54,18 @@ export default function Game() {
   const [wolves, setWolves] = useState<WolvesSettings>(DEFAULT_SETTINGS); // Wolves'
   const [joinInput, setJoinInput] = useState("");
   const [error, setError] = useState<ErrorKey | null>(null);
-  const [watching, setWatching] = useState<string | null>(null); // the page whose game's animated rules are open
+  // The page whose game's How to play is open, and on All roles the role whose scene it plays.
+  const [watching, setWatching] = useState<{ path: string; start?: Role } | null>(null);
+  const [wolvesTab, setWolvesTab] = useState<WolvesTab>("game"); // on Werewolf's page
   // At a game's address, or in a game on its way to or from one (just created, or just left with Back).
   const inGame = at !== null || room.code !== null || room.creating;
 
   useWakeLock(inGame);
-  useEffect(() => setWatching(null), [path]); // leaving the page closes its show
+  // Leaving the page closes its show, and Werewolf's page opens on its settings again.
+  useEffect(() => {
+    setWatching(null);
+    setWolvesTab("game");
+  }, [path]);
 
   // Restore the settings.
   useEffect(() => {
@@ -187,37 +197,27 @@ export default function Game() {
     setError(null);
     window.scrollTo(0, 0);
   };
-  const howTo = (steps: string[]) => (
-    <details>
-      <summary>{t.howTitle}</summary>
-      <ol>
-        {steps.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ol>
-    </details>
-  );
   const createButton = (
     <div className="stack">
       {errorLine}
       <button onClick={create}>{t.createGame}</button>
     </div>
   );
-  // "Watch how to play": the game's rules as a short animated show, read aloud.
+  // In the tap: phones speak only after one.
+  const watch = (start?: Role) => {
+    primeSpeech();
+    setWatching({ path, start });
+  };
+  // "How to play": the game's rules as a short animated show, read aloud, with a Read tab that has
+  // them as text.
   const watchButton = (
     <div className="stack">
-      <button
-        className="ghost watch"
-        onClick={() => {
-          primeSpeech(); // in the tap: phones speak only after one
-          setWatching(path);
-        }}
-      >
+      <button className="ghost watch" onClick={() => watch()}>
         {rulesStrings(lang).watch}
       </button>
     </div>
   );
-  const showing = watching === path;
+  const showing = watching?.path === path ? watching : null;
   const closeShow = () => setWatching(null);
 
   const back = <div className="top">{link(HOME, "btn link back", <>← {t.back}</>)}</div>;
@@ -227,51 +227,84 @@ export default function Game() {
   if (inGame) {
     body = <RoomScreen t={t} lang={lang} room={room} onLeave={leave} />;
   } else if (place.page === "setup" && kind === "wolves") {
+    // Arrow keys move between the tabs, as in any tab list.
+    const tabKey = (e: KeyboardEvent, tab: WolvesTab) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const other = WOLVES_TABS[(WOLVES_TABS.indexOf(tab) + 1) % WOLVES_TABS.length];
+      setWolvesTab(other);
+      document.getElementById(`tab-${other}`)?.focus();
+    };
     body = (
       <>
         {back}
-        <h2>{t.newGame}</h2>
-        <span className="h">{tt.mayor}</span>
-        <div className="chips">
-          {MAYORS.map((mayor) => (
-            <button key={mayor} aria-pressed={wolves.mayor === mayor} onClick={() => updateWolves({ mayor })}>
-              {tt.mayors[mayor][0]}
+        <div className="tabs" role="tablist" aria-label={tt.title}>
+          {WOLVES_TABS.map((tab) => (
+            <button
+              key={tab}
+              id={`tab-${tab}`}
+              role="tab"
+              aria-selected={wolvesTab === tab}
+              aria-controls="wolves-tab"
+              tabIndex={wolvesTab === tab ? 0 : -1}
+              onClick={() => setWolvesTab(tab)}
+              onKeyDown={(e) => tabKey(e, tab)}
+            >
+              {tab === "game" ? t.newGame : tt.allRoles}
             </button>
           ))}
         </div>
-        <p className="small mute">{tt.mayors[wolves.mayor][1]}</p>
-        <span className="h">{tt.wolves}</span>
-        <div className="chips">
-          {[1, 2, 3].map((n) => (
-            <button key={n} aria-pressed={wolves.wolves === n} onClick={() => updateWolves({ wolves: n })}>
-              {n}
-            </button>
-          ))}
+        <div id="wolves-tab" role="tabpanel" aria-labelledby={`tab-${wolvesTab}`}>
+          {wolvesTab === "roles" ? (
+            <>
+              <p className="small mute">{tt.allRolesNote}</p>
+              <RoleList lang={lang} roles={ROLES} full onWatch={watch} />
+              {showing && <WolvesShow lang={lang} mayor={wolves.mayor} roles={ROLES} start={showing.start} onClose={closeShow} />}
+            </>
+          ) : (
+            <>
+              <span className="h">{tt.mayor}</span>
+              <div className="chips">
+                {MAYORS.map((mayor) => (
+                  <button key={mayor} aria-pressed={wolves.mayor === mayor} onClick={() => updateWolves({ mayor })}>
+                    {tt.mayors[mayor][0]}
+                  </button>
+                ))}
+              </div>
+              <p className="small mute">{tt.mayors[wolves.mayor][1]}</p>
+              <span className="h">{tt.wolves}</span>
+              <div className="chips">
+                {[1, 2, 3].map((n) => (
+                  <button key={n} aria-pressed={wolves.wolves === n} onClick={() => updateWolves({ wolves: n })}>
+                    {n}
+                  </button>
+                ))}
+              </div>
+              {wolves.wolves > 1 && <p className="small mute">{tt.wolvesCap}</p>}
+              <span className="h">{tt.roles}</span>
+              <div className="chips">
+                {SPECIALS.map((role) => (
+                  <button key={role} aria-pressed={wolves[role]} onClick={() => updateWolves({ [role]: !wolves[role] })}>
+                    {tt.role[role][0]}
+                  </button>
+                ))}
+              </div>
+              <p className="small mute">{tt.rolesNote}</p>
+              <span className="h">{tt.talk}</span>
+              <div className="chips">
+                {TALK_SECONDS.map((talk) => (
+                  <button key={talk} aria-pressed={wolves.talk === talk} onClick={() => updateWolves({ talk })}>
+                    {tt.minutes(talk / 60)}
+                  </button>
+                ))}
+              </div>
+              {createButton}
+              {watchButton}
+              {showing && (
+                <WolvesShow lang={lang} mayor={wolves.mayor} roles={["wolf", ...SPECIALS.filter((r) => wolves[r]), "villager"]} onClose={closeShow} />
+              )}
+            </>
+          )}
         </div>
-        {wolves.wolves > 1 && <p className="small mute">{tt.wolvesCap}</p>}
-        <span className="h">{tt.roles}</span>
-        <div className="chips">
-          {SPECIALS.map((role) => (
-            <button key={role} aria-pressed={wolves[role]} onClick={() => updateWolves({ [role]: !wolves[role] })}>
-              {tt.role[role][0]}
-            </button>
-          ))}
-        </div>
-        <p className="small mute">{tt.rolesNote}</p>
-        <span className="h">{tt.talk}</span>
-        <div className="chips">
-          {TALK_SECONDS.map((talk) => (
-            <button key={talk} aria-pressed={wolves.talk === talk} onClick={() => updateWolves({ talk })}>
-              {tt.minutes(talk / 60)}
-            </button>
-          ))}
-        </div>
-        {createButton}
-        {watchButton}
-        {showing && (
-          <WolvesShow lang={lang} mayor={wolves.mayor} roles={["wolf", ...SPECIALS.filter((r) => wolves[r]), "villager"]} onClose={closeShow} />
-        )}
-        {howTo(tt.how)}
       </>
     );
   } else if (place.page === "setup") {
@@ -308,7 +341,6 @@ export default function Game() {
         {createButton}
         {watchButton}
         {showing && <ImpostorShow lang={lang} onClose={closeShow} />}
-        {howTo(t.how)}
       </>
     );
   } else if (place.page === "join") {
