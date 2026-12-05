@@ -1,13 +1,15 @@
 "use client";
 
 // A game's rules as a short animated show, over the whole screen (and in full screen where the
-// browser allows it): each beat changes the picture and its caption, and plays on by itself; the
-// chapters, back, next and the arrow keys jump around. A voice reads each caption aloud (speech.ts),
+// browser allows it), laid out like a video: the chapter's title, the picture in the middle, its
+// caption under it like a subtitle, then a dot for each chapter and the play buttons. Each beat
+// changes the picture and its caption, and plays on by itself; the dots, back, next and the arrow
+// keys jump around. A voice reads each caption aloud (speech.ts),
 // and the beat waits for it. Each game gives its beats and draws its own picture: WolvesShow.tsx,
 // ImpostorShow.tsx. Its Read tab has the same rules as text, for those who'd rather read them: the
 // show pauses, and its voice stops, while it is open.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { Lang } from "@/lib/i18n";
 import { rulesStrings } from "@/lib/i18n-rules";
 import { primeSpeech, sayLines, voiceFor } from "./speech";
@@ -27,7 +29,6 @@ type Props = {
   first?: number; // the beat it starts at
   until?: number | null; // the beat it stops after (a role's own scene); Next goes on with the rest
   stage: (at: number) => ReactNode; // the picture of a beat
-  footer?: ReactNode; // beside the play buttons
   text?: ReactNode; // the rules as text, on the Read tab
   quiet?: boolean; // no voice: on a player's own phone in a game, a sound could tell the room a secret
   onClose: () => void;
@@ -40,7 +41,7 @@ const readMs = (text: string, call: string | null) => Math.min(12000, Math.max(3
 // With it: about as long as the voice takes. The beat also waits for the voice to finish.
 const voiceMs = (chars: number) => Math.max(2500, 600 + chars * 58);
 
-export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = null, stage, footer, text: page, quiet, onClose }: Props) {
+export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = null, stage, text: page, quiet, onClose }: Props) {
   const rr = rulesStrings(lang);
   const [reading, setReading] = useState(false); // the Read tab is open
   const [at, setAt] = useState(first);
@@ -151,12 +152,6 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
     }
   };
 
-  // The current chapter's chip stays in view, on a narrow screen too.
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    nav.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-  }, [beat.chapter]);
-
   const onKey = (e: KeyboardEvent) => {
     if (reading) return;
     if (e.key === "ArrowRight") go(at + 1);
@@ -167,8 +162,12 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
   };
 
   const playLabel = done && at === last ? rr.again : playing ? rr.pause : rr.play;
-  const scene = beats.flatMap((b, i) => (b.scene === beat.scene ? [i] : [])); // this scene's beats
-  const step = scene.indexOf(at);
+  const chapter = chapters.find((c) => c.id === beat.chapter);
+  // How far into its chapter the show is: the current dot fills up beat by beat.
+  const inChapter = beats.flatMap((b, i) => (b.chapter === beat.chapter ? [i] : []));
+  const pos = inChapter.indexOf(at);
+  const from = `${(pos / inChapter.length) * 100}%`;
+  const to = `${((pos + 1) / inChapter.length) * 100}%`;
   const tabs = ([false, true] as const).map((read) => (
     <button
       key={String(read)}
@@ -186,6 +185,7 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
         (e.currentTarget.parentElement?.querySelector(`#${read ? "x-watch" : "x-read"}`) as HTMLElement | null)?.focus();
       }}
     >
+      <Icon name={read ? "text" : "play"} />
       {read ? rr.tabs.read : rr.tabs.watch}
     </button>
   ));
@@ -202,24 +202,6 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
       onPointerUp={primeSpeech} // lets the voice speak on phones that need a tap first
     >
       <div className="xTop">
-        {page && (
-          <div className="xTabs" role="tablist" aria-label={rr.watch}>
-            {tabs}
-          </div>
-        )}
-        <nav ref={nav} className="xChapters" aria-label={rr.chapterNav} hidden={reading}>
-          {chapters.map((c) => (
-            <button
-              key={c.id}
-              className={c.key ? "key" : undefined}
-              aria-current={c.id === beat.chapter ? "step" : undefined}
-              onClick={() => go(beats.findIndex((b) => b.chapter === c.id))}
-            >
-              {c.key && <Star />}
-              {c.label}
-            </button>
-          ))}
-        </nav>
         <span className="xTools">
           {canTalk && (
             <button className="xIcon" aria-label={sound ? rr.soundOff : rr.soundOn} title={sound ? rr.soundOff : rr.soundOn} onClick={toggleSound}>
@@ -231,10 +213,15 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
               <Icon name={full ? "shrink" : "expand"} />
             </button>
           )}
-          <button className="xIcon" aria-label={rr.close} title={rr.close} onClick={onClose}>
-            <Icon name="close" />
-          </button>
         </span>
+        {page && (
+          <div className="xTabs" role="tablist" aria-label={rr.watch}>
+            {tabs}
+          </div>
+        )}
+        <button className="xIcon xClose" aria-label={rr.close} title={rr.close} onClick={onClose}>
+          <Icon name="close" />
+        </button>
       </div>
       {reading ? (
         <div className="xRead" id="x-panel" role="tabpanel" aria-labelledby="x-read" tabIndex={0}>
@@ -242,14 +229,10 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
         </div>
       ) : (
         <>
-          <div className="xBars" aria-hidden="true">
-            {scene.map((i, n) => (
-              <span key={i}>
-                {(n < step || (n === step && done)) && <i />}
-                {n === step && !done && <i key={key} className="run" style={{ animationDuration: `${ms}ms`, animationPlayState: playing ? "running" : "paused" }} />}
-              </span>
-            ))}
-          </div>
+          <p className={"xTitle" + (chapter?.key ? " key" : "")}>
+            {chapter?.key && <Star />}
+            {chapter?.label}
+          </p>
           <div className="xStage" onClick={toggle} {...(page ? { id: "x-panel", role: "tabpanel", "aria-labelledby": "x-watch" } : {})}>
             {stage(at)}
           </div>
@@ -264,19 +247,52 @@ export function RulesShow({ lang, chapters, beats, first = 0, until: stopAt = nu
               {text}
             </p>
           </div>
-          <div className={"xControls" + (footer ? "" : " solo")}>
-            {footer}
-            <div className="xPlay">
-              <button className="xIcon" aria-label={rr.back} title={rr.back} disabled={at === 0} onClick={() => go(at - 1)}>
-                <Icon name="back" />
-              </button>
-              <button ref={playButton} className="xIcon big" aria-label={playLabel} title={playLabel} onClick={toggle}>
-                <Icon name={done && at === last ? "again" : playing ? "pause" : "play"} />
-              </button>
-              <button className="xIcon" aria-label={rr.next} title={rr.next} disabled={at === last} onClick={() => go(at + 1)}>
-                <Icon name="next" />
-              </button>
-            </div>
+          <nav className="xDots" aria-label={rr.chapterNav}>
+            {chapters.map((c) => {
+              const here = c.id === beat.chapter;
+              return (
+                <button
+                  key={c.id}
+                  className={c.key ? "key" : undefined}
+                  aria-label={c.label}
+                  title={c.label}
+                  aria-current={here ? "step" : undefined}
+                  onClick={() => go(beats.findIndex((b) => b.chapter === c.id))}
+                >
+                  {here ? (
+                    <span>
+                      <i
+                        key={key}
+                        className={done ? undefined : "run"}
+                        style={
+                          {
+                            "--from": from,
+                            "--to": to,
+                            animationDuration: `${ms}ms`,
+                            animationPlayState: playing ? "running" : "paused",
+                          } as CSSProperties
+                        }
+                      />
+                    </span>
+                  ) : c.key ? (
+                    <Star />
+                  ) : (
+                    <span />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="xPlay">
+            <button className="xIcon" aria-label={rr.back} title={rr.back} disabled={at === 0} onClick={() => go(at - 1)}>
+              <Icon name="back" />
+            </button>
+            <button ref={playButton} className="xIcon big" aria-label={playLabel} title={playLabel} onClick={toggle}>
+              <Icon name={done && at === last ? "again" : playing ? "pause" : "play"} />
+            </button>
+            <button className="xIcon" aria-label={rr.next} title={rr.next} disabled={at === last} onClick={() => go(at + 1)}>
+              <Icon name="next" />
+            </button>
           </div>
         </>
       )}
@@ -313,6 +329,7 @@ const ICONS = {
   again: <path d="M5 12a7 7 0 1 0 2.1-5M5 4v4h4" />,
   back: <path d="M15 5l-7 7 7 7" />,
   next: <path d="M9 5l7 7-7 7" />,
+  text: <path d="M5 6h14M5 10h14M5 14h14M5 18h9" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,

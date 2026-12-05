@@ -2,11 +2,11 @@
 
 // Werewolf's rules as a short animated show (RulesShow.tsx plays it): a village of ten, three of them
 // werewolves, gets its cards, goes through a night, sees who does what, has a day, then the two ways
-// to win. The night's calls are said by the app or read out by a host: the viewer chooses which
-// (`mayor`). What each beat shows is in lib/wolves-show.ts, the captions in lib/i18n-rules.ts. The
+// to win. The night's calls are said by the app or read out by a host, as in the game (`mayor`).
+// What each beat shows is in lib/wolves-show.ts, the captions in lib/i18n-rules.ts. The
 // Read tab has the rules as text: how a game goes, who does what, who wins.
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { CHAPTERS, playlist, roleAt, score, VILLAGE, type Beat, type Call, type Line, type Mark } from "@/lib/wolves-show";
 import type { Lang } from "@/lib/i18n";
 import { caption, rulesStrings, type RulesStrings } from "@/lib/i18n-rules";
@@ -18,18 +18,17 @@ import { Banner, Icon, RulesShow, type ShowBeat } from "./RulesShow";
 
 type Props = {
   lang: Lang;
-  mayor: Mayor; // the game's mayor, shown first
+  mayor: Mayor; // the game's mayor: who says the night's calls
   roles?: readonly Role[]; // the game's roles: the scenes of the others are left out
   start?: Role | "win"; // a role's scene, which plays and stops, or the chapter on who wins
   quiet?: boolean; // no voice: on a player's own phone in a game, a sound would tell the room their role
   onClose: () => void;
 };
 
-export function WolvesShow({ lang, mayor: gameMayor, roles, start, quiet, onClose }: Props) {
+export function WolvesShow({ lang, mayor, roles, start, quiet, onClose }: Props) {
   const rr = rulesStrings(lang);
   const tt = wolvesStrings(lang);
   const items = useMemo(() => playlist(roles), [roles]);
-  const [mayor, setMayor] = useState(gameMayor);
   const first = Math.max(
     0,
     start === "win" ? items.findIndex((x) => x.scene.chapter === "win") : start ? items.findIndex((x) => x.scene.role === start) : 0,
@@ -70,18 +69,6 @@ export function WolvesShow({ lang, mayor: gameMayor, roles, start, quiet, onClos
           {items[i].beat.legend && <Legend roles={shown} rr={rr} tt={tt} />}
         </>
       )}
-      footer={
-        <div className="xMayor" role="group" aria-label={rr.mayor}>
-          <small>{rr.mayor}</small>
-          <span>
-            {(["app", "host"] as const).map((m) => (
-              <button key={m} aria-pressed={mayor === m} onClick={() => setMayor(m)}>
-                {rr.mayors[m]}
-              </button>
-            ))}
-          </span>
-        </div>
-      }
       text={<Read lang={lang} roles={shown} />}
       quiet={quiet}
       onClose={onClose}
@@ -167,7 +154,7 @@ function Stage({ beat, mayor, rr, tt }: { beat: Beat; mayor: Mayor; rr: RulesStr
       </defs>
       <rect width="400" height="250" fill="url(#xp-day)" />
       <rect className="nightOnly" width="400" height="250" fill="url(#xp-night)" />
-      <circle className="dayOnly sun" cx="364" cy="38" r="15" />
+      {!beat.legend && <circle className="dayOnly sun" cx="364" cy="38" r="15" />}
       <g className="nightOnly">
         <circle cx="362" cy="40" r="17" fill="#f4efcf" mask="url(#xp-moon)" />
         {[

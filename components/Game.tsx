@@ -16,6 +16,7 @@ import { primeSpeech } from "./speech";
 import { RoleArt } from "./RoleArt";
 import { RoleList } from "./RoleList";
 import { RoomScreen } from "./RoomScreen";
+import { BackArrow, Field, MayorArt, ModeArt, Option, Tick } from "./Setup";
 import { Mask } from "./SecretCard";
 import { savedGame, useRoom } from "./useRoom";
 import { useWakeLock } from "./useWakeLock";
@@ -220,7 +221,28 @@ export default function Game() {
   const showing = watching?.path === path ? watching : null;
   const closeShow = () => setWatching(null);
 
-  const back = <div className="top">{link(HOME, "btn link back", <>← {t.back}</>)}</div>;
+  // The (i) beside a setting, and the few choices that come with pictures.
+  const field = (label: string, info: ReactNode, children: ReactNode) => (
+    <Field label={label} info={info} infoLabel={t.info}>
+      {children}
+    </Field>
+  );
+  // A row of numbers or times, one of them chosen.
+  const segments = <T extends string | number>(values: readonly T[], chosen: T, name: (v: T) => ReactNode, pick: (v: T) => void, icons?: (v: T) => ReactNode) => (
+    <div className="seg">
+      {values.map((v) => (
+        <button key={v} aria-pressed={chosen === v} onClick={() => pick(v)}>
+          {icons && (
+            <span className="segIcons" aria-hidden="true">
+              {icons(v)}
+            </span>
+          )}
+          {name(v)}
+        </button>
+      ))}
+    </div>
+  );
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
   let body: ReactNode;
 
@@ -236,7 +258,6 @@ export default function Game() {
     };
     body = (
       <>
-        {back}
         <div className="tabs" role="tablist" aria-label={tt.title}>
           {WOLVES_TABS.map((tab) => (
             <button
@@ -256,47 +277,67 @@ export default function Game() {
         <div id="wolves-tab" role="tabpanel" aria-labelledby={`tab-${wolvesTab}`}>
           {wolvesTab === "roles" ? (
             <>
-              <p className="small mute">{tt.allRolesNote}</p>
               <RoleList lang={lang} roles={ROLES} full onWatch={watch} />
               {showing && <WolvesShow lang={lang} mayor={wolves.mayor} roles={ROLES} start={showing.start} onClose={closeShow} />}
             </>
           ) : (
             <>
-              <span className="h">{tt.mayor}</span>
-              <div className="chips">
-                {MAYORS.map((mayor) => (
-                  <button key={mayor} aria-pressed={wolves.mayor === mayor} onClick={() => updateWolves({ mayor })}>
-                    {tt.mayors[mayor][0]}
-                  </button>
-                ))}
-              </div>
-              <p className="small mute">{tt.mayors[wolves.mayor][1]}</p>
-              <span className="h">{tt.wolves}</span>
-              <div className="chips">
-                {[1, 2, 3].map((n) => (
-                  <button key={n} aria-pressed={wolves.wolves === n} onClick={() => updateWolves({ wolves: n })}>
-                    {n}
-                  </button>
-                ))}
-              </div>
-              {wolves.wolves > 1 && <p className="small mute">{tt.wolvesCap}</p>}
-              <span className="h">{tt.roles}</span>
-              <div className="chips">
-                {SPECIALS.map((role) => (
-                  <button key={role} aria-pressed={wolves[role]} onClick={() => updateWolves({ [role]: !wolves[role] })}>
-                    {tt.role[role][0]}
-                  </button>
-                ))}
-              </div>
-              <p className="small mute">{tt.rolesNote}</p>
-              <span className="h">{tt.talk}</span>
-              <div className="chips">
-                {TALK_SECONDS.map((talk) => (
-                  <button key={talk} aria-pressed={wolves.talk === talk} onClick={() => updateWolves({ talk })}>
-                    {tt.minutes(talk / 60)}
-                  </button>
-                ))}
-              </div>
+              {field(
+                tt.mayor,
+                MAYORS.map((m) => (
+                  <p key={m}>
+                    <b>{tt.mayors[m][0]}:</b> {tt.mayors[m][1]}
+                  </p>
+                )),
+                <div className="options">
+                  {MAYORS.map((mayor) => (
+                    <Option
+                      key={mayor}
+                      pressed={wolves.mayor === mayor}
+                      name={tt.mayors[mayor][0]}
+                      line={tt.mayorShort[mayor]}
+                      art={<MayorArt mayor={mayor} />}
+                      onClick={() => updateWolves({ mayor })}
+                    />
+                  ))}
+                </div>,
+              )}
+              {field(
+                tt.wolves,
+                <p>{tt.wolvesCap}</p>,
+                segments(
+                  [1, 2, 3],
+                  wolves.wolves,
+                  (n) => n,
+                  (n) => updateWolves({ wolves: n }),
+                  (n) => range(n).map((i) => <RoleArt key={i} role="wolf" bold />),
+                ),
+              )}
+              {field(
+                tt.roles,
+                <p>{tt.rolesNote}</p>,
+                <div className="roleTiles">
+                  {SPECIALS.map((role) => (
+                    <button key={role} className="roleTile" aria-pressed={wolves[role]} onClick={() => updateWolves({ [role]: !wolves[role] })}>
+                      <span className={"art " + (role === "traitor" ? "bad" : "good")}>
+                        <RoleArt role={role} bold />
+                      </span>
+                      <b>{tt.role[role][0]}</b>
+                      <Tick on={wolves[role]} add />
+                    </button>
+                  ))}
+                </div>,
+              )}
+              {field(
+                tt.talk,
+                null,
+                segments(
+                  TALK_SECONDS,
+                  wolves.talk,
+                  (talk) => tt.minutes(talk / 60),
+                  (talk) => updateWolves({ talk }),
+                ),
+              )}
               {createButton}
               {watchButton}
               {showing && (
@@ -310,34 +351,48 @@ export default function Game() {
   } else if (place.page === "setup") {
     body = (
       <>
-        {back}
-        <h2>{t.newGame}</h2>
-        <span className="h">{t.impostors}</span>
-        <div className="chips">
-          {[1, 2, 3].map((n) => (
-            <button key={n} aria-pressed={setup.impostors === n} onClick={() => updateSetup({ impostors: n })}>
-              {n}
-            </button>
-          ))}
-        </div>
-        {setup.impostors > 1 && <p className="small mute">{t.impostorsCap}</p>}
-        <span className="h">{t.words}</span>
-        <div className="chips">
-          {Array.from({ length: CATEGORY_COUNT }, (_, i) => (
-            <button key={i} aria-pressed={setup.category === i} onClick={() => updateSetup({ category: i })}>
-              {catName(i)}
-            </button>
-          ))}
-        </div>
-        <span className="h">{t.mode}</span>
-        <div className="chips">
-          {MODES.map((mode) => (
-            <button key={mode} aria-pressed={setup.mode === mode} onClick={() => updateSetup({ mode })}>
-              {t.modes[mode][0]}
-            </button>
-          ))}
-        </div>
-        <p className="small mute">{t.modes[setup.mode][1]}</p>
+        {field(
+          t.impostors,
+          <p>{t.impostorsCap}</p>,
+          segments(
+            [1, 2, 3],
+            setup.impostors,
+            (n) => n,
+            (n) => updateSetup({ impostors: n }),
+            (n) => range(n).map((i) => <Mask key={i} className="segMask" />),
+          ),
+        )}
+        {field(
+          t.words,
+          null,
+          <div className="chips">
+            {Array.from({ length: CATEGORY_COUNT }, (_, i) => (
+              <button key={i} aria-pressed={setup.category === i} onClick={() => updateSetup({ category: i })}>
+                {catName(i)}
+              </button>
+            ))}
+          </div>,
+        )}
+        {field(
+          t.mode,
+          MODES.map((mode) => (
+            <p key={mode}>
+              <b>{t.modes[mode][0]}:</b> {t.modes[mode][1]}
+            </p>
+          )),
+          <div className="options">
+            {MODES.map((mode) => (
+              <Option
+                key={mode}
+                pressed={setup.mode === mode}
+                name={t.modes[mode][0]}
+                line={t.modeShort[mode]}
+                art={<ModeArt mode={mode} />}
+                onClick={() => updateSetup({ mode })}
+              />
+            ))}
+          </div>,
+        )}
         {createButton}
         {watchButton}
         {showing && <ImpostorShow lang={lang} onClose={closeShow} />}
@@ -346,7 +401,6 @@ export default function Game() {
   } else if (place.page === "join") {
     body = (
       <>
-        {back}
         <h2>{t.enterCode}</h2>
         <form className="stack" onSubmit={submitJoin}>
           <input
@@ -426,7 +480,19 @@ export default function Game() {
   return (
     <>
       <header className="bar">
-        <span className="brand">{brand}</span>
+        <span className="barStart">
+          {!inGame &&
+            (place.page === "setup" || place.page === "join") &&
+            link(
+              HOME,
+              "btn barBack",
+              <>
+                <BackArrow />
+                <span className="srOnly">{t.back}</span>
+              </>,
+            )}
+          <span className="brand">{brand}</span>
+        </span>
         <div className="langs" role="group" aria-label={t.language}>
           {LANGS.map((l) => (
             <button key={l.id} lang={l.id} title={l.name} aria-pressed={lang === l.id} onClick={() => setLang(l.id)}>

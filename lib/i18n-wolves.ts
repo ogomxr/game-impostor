@@ -19,6 +19,7 @@ const en = {
     app: ["The app", "The app calls each role at night, keeps the time and counts the votes. Everyone plays."],
     host: ["Me", "You read out the calls and press the buttons. You don't play."],
   } as Record<Mayor, [name: string, about: string]>,
+  mayorShort: { app: "Everyone plays", host: "You don't play" } as Record<Mayor, string>, // on the mayor's card
   mayorIs: { app: "The app is the mayor", host: "The host is the mayor" } as Record<Mayor, string>,
   wolves: "Werewolves",
   wolvesCap: "2 werewolves need 7+ players, 3 need 10+.",
@@ -199,6 +200,7 @@ const mn: WolvesStrings = {
     app: ["Систем", "Шөнө дүр бүрийг систем дуудаж, цагийг барьж, саналыг тоолно. Бүгд тоглоно."],
     host: ["Би", "Чи дуудлагыг чангаар уншиж, товчийг дарна. Өөрөө тоглохгүй."],
   },
+  mayorShort: { app: "Бүгд тоглоно", host: "Чи тоглохгүй" },
   mayorIs: { app: "Систем хотын дарга", host: "Хөтлөгч хотын дарга" },
   wolves: "Хүн чонын тоо",
   wolvesCap: "2 хүн чонод 7-оос дээш, 3 хүн чонод 10-аас дээш тоглогч хэрэгтэй.",

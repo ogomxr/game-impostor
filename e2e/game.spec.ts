@@ -251,7 +251,12 @@ test("game modes: Classic and Undercover", async ({ phones: p }) => {
   await expect(page.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "With hint" })).toHaveCount(0);
+  // Each mode is a card with a few words; the (i) beside it says what each means.
   await page.getByRole("button", { name: "Undercover" }).click();
+  await expect(page.getByRole("button", { name: "Undercover" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Undercover" })).toContainText("A similar word");
+  await expect(page.getByText("doesn't know they're the impostor")).toBeHidden();
+  await page.getByRole("button", { name: "Mode: what does it mean?" }).click();
   await expect(page.getByText("doesn't know they're the impostor")).toBeVisible();
   expect(p.errors).toEqual([]);
 });
@@ -372,7 +377,7 @@ test("the start page lists the games, and each remembers its settings", async ({
   await expect(page.locator(".brand")).toHaveText("Werewolf");
   await expect(page.getByRole("button", { name: "The app" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Me", exact: true }).click();
-  await expect(page.getByText("You read out the calls")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Me", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Doctor" }).click();
   await page.getByRole("button", { name: "3 min" }).click();
   await page.reload(); // still Werewolf's page
@@ -425,6 +430,35 @@ test("a game's address names its game, whatever address it was opened at", async
 
 // ---- Werewolf (Wolves in the code)
 
+test("a game's settings: choices as pictures, what each means behind its (i), and Back in the top bar", async ({ phones: p }) => {
+  const page = await p.open("/werewolf");
+  // The mayor: two cards, each with a picture and a few words; the chosen one has a tick.
+  await expect(page.getByRole("button", { name: "The app" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "The app" }).locator(".tick.on")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Me", exact: true })).toContainText("You don't play");
+  // What a setting means, behind its (i).
+  const info = page.getByRole("button", { name: "Mayor: what does it mean?" });
+  await expect(page.getByText("You read out the calls")).toBeHidden();
+  await info.click();
+  await expect(info).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("You read out the calls")).toBeVisible();
+  await info.click();
+  await expect(page.getByText("You read out the calls")).toBeHidden();
+  // The roles, each switched on and off: a tick when on, a plus when off.
+  const doctor = page.getByRole("button", { name: "Doctor" });
+  await expect(doctor).toHaveAttribute("aria-pressed", "true");
+  await expect(doctor.locator(".tick.on")).toHaveCount(1);
+  await doctor.click();
+  await expect(doctor).toHaveAttribute("aria-pressed", "false");
+  await expect(doctor.locator(".tick.on")).toHaveCount(0);
+  // No long texts on the page itself.
+  await expect(page.locator("main .small.mute")).toHaveCount(0);
+  // Back, in the top bar, goes to the start page.
+  await page.locator("header").getByRole("link", { name: "Back" }).click();
+  await expect(page.getByRole("link", { name: /^Werewolf/ })).toBeVisible();
+  expect(p.errors).toEqual([]);
+});
+
 test("Werewolf's page has a tab with every role and what it does", async ({ phones: p }) => {
   const page = await p.open("/werewolf");
   await expect(page.getByRole("tab")).toHaveText(["New game", "All roles"]);
@@ -472,7 +506,12 @@ test("Werewolf's How to play: the cards, the night role by role, who does what, 
   const caption = show.locator(".xCaption");
   await expect(show.getByRole("tab")).toHaveText(["Watch", "Read"]);
   await expect(show.getByRole("tab", { name: "Watch" })).toHaveAttribute("aria-selected", "true");
-  await expect(show.getByRole("navigation", { name: "Chapters" }).getByRole("button")).toHaveText(["Cards", "Night", "Who does what", "Day", "Who wins"]);
+  // A dot for each chapter, and the chapter's name over the picture.
+  const dots = show.getByRole("navigation", { name: "Chapters" }).getByRole("button");
+  expect(await dots.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")))).toEqual(["Cards", "Night", "Who does what", "Day", "Who wins"]);
+  await expect(dots.first()).toHaveAttribute("aria-current", "step");
+  const title = show.locator(".xTitle");
+  await expect(title).toHaveText("Cards");
   // The cards: dealt face down, then the werewolves, who know each other, then the village.
   await expect(caption).toHaveText("Everyone gets a secret card.");
   await expect(show.locator(".stage .card")).toHaveCount(10);
@@ -488,13 +527,12 @@ test("Werewolf's How to play: the cards, the night role by role, who does what, 
   await page.keyboard.press("ArrowLeft");
   await expect(caption).toHaveText("Everyone gets a secret card.");
 
-  // The night with a host reading out the calls: the captions follow. Then each role wakes in turn,
-  // and the werewolves kill from the very first night.
+  // The night, with this game's mayor, the app, calling the roles. Each role wakes in turn, and the
+  // werewolves kill from the very first night.
   await show.getByRole("button", { name: "Night", exact: true }).click();
+  await expect(title).toHaveText("Night");
   await expect(caption).toHaveText("Night. The app calls each role in turn.");
-  await show.getByRole("button", { name: "A host" }).click();
-  await expect(caption).toHaveText("Night. The mayor calls each role in turn.");
-  await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outThe village sleeps\./);
+  await expect(show.getByRole("button", { name: "A host" })).toHaveCount(0); // the game's mayor: no switch
   await show.getByRole("button", { name: "Next", exact: true }).click();
   await expect(caption).toHaveText("The werewolves wake up.");
   await show.getByRole("button", { name: "Next", exact: true }).click();
@@ -502,7 +540,8 @@ test("Werewolf's How to play: the cards, the night role by role, who does what, 
 
   // Who does what: this game's roles, a few words each.
   await show.getByRole("button", { name: "Who does what" }).click();
-  await expect(caption).toHaveText("Who does what, at a glance.");
+  await expect(title).toHaveText("Who does what");
+  await expect(caption).toHaveText("A few words on each role.");
   const legend = show.locator(".xLegend li");
   await expect(legend.locator("b")).toHaveText(["Werewolf", "Seer", "Witch", "Hunter", "Villager"]);
   await expect(legend.nth(0)).toContainText("kill one person every night");
@@ -547,11 +586,20 @@ test("Werewolf's How to play: the cards, the night role by role, who does what, 
   await show.getByRole("tab", { name: "Read" }).press("ArrowLeft");
   await expect(show.getByRole("tab", { name: "Watch" })).toBeFocused();
   await expect(caption).toBeVisible();
-  await expect(show.getByRole("navigation", { name: "Chapters" }).locator("[aria-current]")).toHaveText(/^(Night|Who does what)$/);
+  await expect(title).toHaveText(/^(Night|Who does what)$/);
   // Escape closes it.
   await page.keyboard.press("Escape");
   await expect(show).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Create game" })).toBeVisible();
+
+  // With the host as the mayor, the night's calls are theirs to read out.
+  await page.getByRole("button", { name: "Me", exact: true }).click();
+  await page.getByRole("button", { name: "How to play" }).click();
+  await show.getByRole("button", { name: "Night", exact: true }).click();
+  await expect(caption).toHaveText("Night. The mayor calls each role in turn.");
+  await expect(show.locator(".xCall")).toHaveText(/^The mayor reads outThe village sleeps\./);
+  await show.getByRole("button", { name: "Close" }).click();
+  await expect(show).toHaveCount(0);
 
   // In Mongolian too.
   await page.getByRole("button", { name: "МН", exact: true }).click();
